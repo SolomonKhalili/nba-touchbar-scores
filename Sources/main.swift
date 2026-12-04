@@ -349,10 +349,6 @@ final class GameItemView: NSScrubberItemView {
         let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 7, yRadius: 7)
         NSColor(white: 1, alpha: 0.14).setFill()
         box.fill()
-        if glow > 0 {
-            Self.gold.withAlphaComponent(0.18 * glow).setFill(); box.fill()
-            Self.gold.withAlphaComponent(glow).setStroke(); box.lineWidth = 1.5; box.stroke()
-        }
 
         // Logos: away on the left, home on the right. The team that just scored glows gold.
         let ly = (bounds.height - Self.logo) / 2
