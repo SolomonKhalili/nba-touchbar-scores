@@ -1,0 +1,543 @@
+import Cocoa
+
+// NBA Scores: a basketball button in the Touch Bar's Control Strip. Tap it to see today's NBA games
+// (score and quarter once started, tip-off time before), from ESPN's free scoreboard. ✕ closes it.
+
+// MARK: - Private Touch Bar calls (same ones Pock/MTMR-style apps use)
+
+enum PrivateTouchBar {
+    private static let dfr = dlopen("/System/Library/PrivateFrameworks/DFRFoundation.framework/DFRFoundation", RTLD_NOW)
+
+    static func setControlStripPresence(_ id: NSTouchBarItem.Identifier, _ on: Bool) {
+        guard let sym = dlsym(dfr, "DFRElementSetControlStripPresenceForIdentifier") else { return }
+        typealias F = @convention(c) (CFString, Bool) -> Void
+        unsafeBitCast(sym, to: F.self)(id.rawValue as CFString, on)
+    }
+
+    static func showCloseBox(_ on: Bool) {
+        guard let sym = dlsym(dfr, "DFRSystemModalShowsCloseBoxWhenFrontMost") else { return }
+        typealias F = @convention(c) (Bool) -> Void
+        unsafeBitCast(sym, to: F.self)(on)
+    }
+
+    static func addSystemTrayItem(_ item: NSTouchBarItem) {
+        let sel = NSSelectorFromString("addSystemTrayItem:")
+        guard let m = class_getClassMethod(NSTouchBarItem.self, sel) else { return }
+        typealias F = @convention(c) (AnyClass, Selector, NSTouchBarItem) -> Void
+        unsafeBitCast(method_getImplementation(m), to: F.self)(NSTouchBarItem.self, sel, item)
+    }
+
+    static func present(_ bar: NSTouchBar, trayId: NSTouchBarItem.Identifier) {
+        let sel = NSSelectorFromString("presentSystemModalTouchBar:systemTrayItemIdentifier:")
+        guard let m = class_getClassMethod(NSTouchBar.self, sel) else { return }
+        typealias F = @convention(c) (AnyClass, Selector, NSTouchBar, NSString) -> Void
+        unsafeBitCast(method_getImplementation(m), to: F.self)(NSTouchBar.self, sel, bar, trayId.rawValue as NSString)
+    }
+
+    static func minimize(_ bar: NSTouchBar) {
+        let sel = NSSelectorFromString("minimizeSystemModalTouchBar:")
+        guard let m = class_getClassMethod(NSTouchBar.self, sel) else { return }
+        typealias F = @convention(c) (AnyClass, Selector, NSTouchBar) -> Void
+        unsafeBitCast(method_getImplementation(m), to: F.self)(NSTouchBar.self, sel, bar)
+    }
+}
+
+// MARK: - Today's games
+
+struct NBAGame {
+    let id: String
+    let away: String, home: String
+    let awayScore: String, homeScore: String
+    let awayLogo: String, homeLogo: String   // picture links from ESPN
+    let state: String        // "pre", "in" or "post"
+    let status: String       // "10:00 PM", "6:45 - 2nd", "Final"
+}
+
+final class NBAScores {
+    private(set) var games: [NBAGame] = []
+    private(set) var message = "Loading today's games..."
+    var onChange: (() -> Void)?
+    private var loading = false
+
+    /// Today = your Mac's date.
+    func refresh() {
+        guard !loading else { return }
+        loading = true
+        let day = DateFormatter()
+        day.dateFormat = "yyyyMMdd"
+        let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?limit=100&dates=" + day.string(from: Date()))!
+        // Always ask ESPN, never a saved copy.
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            let parsed = data.flatMap(Self.parse)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.loading = false
+                if let parsed {
+                    self.noteScoreChanges(old: self.games, new: parsed)
+                    self.games = parsed
+                    self.loadLogos(parsed)
+                    self.message = parsed.isEmpty ? "No NBA games today" : ""
+                } else if self.games.isEmpty {
+                    self.message = "Couldn't load scores · trying again soon"
+                }
+                self.onChange?()
+            }
+        }.resume()
+    }
+
+    /// A team just scored: which side, how many points, and when (drives the gold flash).
+    struct Flash { let home: Bool; let team: String; let points: Int; let at: Double }
+    static var flashes: [String: Flash] = [:]
+    static let flashSeconds = 2.5
+
+    private func noteScoreChanges(old: [NBAGame], new: [NBAGame]) {
+        let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let now = CACurrentMediaTime()
+        for g in new {
+            guard let o = before[g.id], let a0 = Int(o.awayScore), let h0 = Int(o.homeScore),
+                  let a1 = Int(g.awayScore), let h1 = Int(g.homeScore) else { continue }
+            // Both sides can change between two checks; flash the bigger jump.
+            if a1 - a0 > 0 || h1 - h0 > 0 {
+                let home = h1 - h0 > a1 - a0
+                Self.flashes[g.id] = Flash(home: home, team: home ? g.home : g.away, points: home ? h1 - h0 : a1 - a0, at: now)
+            }
+        }
+    }
+
+    /// Team pictures, loaded once each and kept while the app runs.
+    static var logos: [String: NSImage] = [:]
+    private var logosLoading = Set<String>()
+
+    private func loadLogos(_ games: [NBAGame]) {
+        for link in Set(games.flatMap { [$0.awayLogo, $0.homeLogo] }) where !link.isEmpty
+            && Self.logos[link] == nil && !logosLoading.contains(link) {
+            guard let url = URL(string: link) else { continue }
+            logosLoading.insert(link)
+            URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+                let img = data.flatMap(NSImage.init(data:))
+                DispatchQueue.main.async {
+                    self?.logosLoading.remove(link)
+                    if let img { Self.logos[link] = img; self?.onChange?() }
+                }
+            }.resume()
+        }
+    }
+
+    private static func parse(_ data: Data) -> [NBAGame]? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let events = root["events"] as? [[String: Any]] else { return nil }
+        let isoNoSec = DateFormatter()          // ESPN sends "2026-12-04T03:00Z"
+        isoNoSec.locale = Locale(identifier: "en_US_POSIX")
+        isoNoSec.dateFormat = "yyyy-MM-dd'T'HH:mmX"
+        let iso = ISO8601DateFormatter()
+        let clock = DateFormatter()
+        clock.dateFormat = "h:mm a"
+        return events.compactMap { e in
+            guard let comp = (e["competitions"] as? [[String: Any]])?.first,
+                  let teams = comp["competitors"] as? [[String: Any]],
+                  let type = (comp["status"] as? [String: Any])?["type"] as? [String: Any] else { return nil }
+            func side(_ s: String) -> (String, String, String) {
+                let t = teams.first { $0["homeAway"] as? String == s }
+                let team = t?["team"] as? [String: Any]
+                return (team?["abbreviation"] as? String ?? "?", t?["score"] as? String ?? "", team?["logo"] as? String ?? "")
+            }
+            let (a, aS, aL) = side("away"), (h, hS, hL) = side("home")
+            let state = type["state"] as? String ?? "pre"
+            var status = type["shortDetail"] as? String ?? ""
+            if state == "pre", let d = e["date"] as? String, let t = isoNoSec.date(from: d) ?? iso.date(from: d) {
+                status = clock.string(from: t)   // tip-off in your own time zone
+            }
+            return NBAGame(id: e["id"] as? String ?? "\(a)@\(h)", away: a, home: h, awayScore: aS, homeScore: hS, awayLogo: aL, homeLogo: hL, state: state, status: status)
+        }
+    }
+}
+
+// MARK: - The badge: a red and blue pill with a white basketball (in the spirit of the league logo)
+
+enum Badge {
+    static let red = NSColor(srgbRed: 0.79, green: 0.06, blue: 0.18, alpha: 1)
+    static let blue = NSColor(srgbRed: 0.11, green: 0.26, blue: 0.54, alpha: 1)
+
+    static func image(height h: CGFloat) -> NSImage {
+        let w = round(h * 0.62)
+        return NSImage(size: NSSize(width: w, height: h), flipped: false) { r in
+            let pill = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: w * 0.3, yRadius: w * 0.3)
+            NSGraphicsContext.saveGraphicsState()
+            pill.addClip()
+            blue.setFill(); NSRect(x: 0, y: 0, width: w / 2, height: h).fill()
+            red.setFill(); NSRect(x: w / 2, y: 0, width: w / 2, height: h).fill()
+            // The ball, with its seams.
+            let d = w * 0.72
+            let ball = NSRect(x: (w - d) / 2, y: (h - d) / 2, width: d, height: d)
+            NSColor.white.setFill(); NSBezierPath(ovalIn: ball).fill()
+            let seam = NSBezierPath()
+            seam.lineWidth = max(1, d * 0.07)
+            seam.move(to: NSPoint(x: ball.midX, y: ball.minY)); seam.line(to: NSPoint(x: ball.midX, y: ball.maxY))
+            seam.move(to: NSPoint(x: ball.minX, y: ball.midY)); seam.line(to: NSPoint(x: ball.maxX, y: ball.midY))
+            seam.appendArc(withCenter: NSPoint(x: ball.minX - d * 0.18, y: ball.midY), radius: d * 0.55, startAngle: -50, endAngle: 50)
+            seam.move(to: NSPoint(x: ball.maxX + d * 0.18 + d * 0.55 * cos(.pi * 130 / 180), y: ball.midY + d * 0.55 * sin(.pi * 130 / 180)))
+            seam.appendArc(withCenter: NSPoint(x: ball.maxX + d * 0.18, y: ball.midY), radius: d * 0.55, startAngle: 130, endAngle: 230)
+            NSColor(white: 0.1, alpha: 1).setStroke(); seam.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+            NSColor(white: 1, alpha: 0.9).setStroke()
+            pill.lineWidth = 1; pill.stroke()
+            return true
+        }
+    }
+}
+
+// MARK: - The bar: one box per game, swipe sideways when they don't all fit
+
+final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelegate {
+    let scores: NBAScores
+    private let scrubber = NSScrubber()
+    private let label = NSTextField(labelWithString: "")
+    private let badge = NSButton()
+    var onBadgeTap: (() -> Void)?
+    private static let itemId = NSUserInterfaceItemIdentifier("game")
+
+    init(scores: NBAScores) {
+        self.scores = scores
+        super.init(frame: .zero)
+        scrubber.translatesAutoresizingMaskIntoConstraints = false
+        scrubber.dataSource = self
+        scrubber.delegate = self
+        scrubber.mode = .free
+        scrubber.showsAdditionalContentIndicators = true
+        let layout = NSScrubberFlowLayout()
+        layout.itemSpacing = 6
+        scrubber.scrubberLayout = layout
+        scrubber.register(GameItemView.self, forItemIdentifier: Self.itemId)
+        addSubview(scrubber)
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        // A grey ✕ key in the same spot as the NBA logo key: tap it to close the scores.
+        badge.image = Self.closeKey(NSSize(width: 56, height: 30))
+        badge.isBordered = false
+        badge.target = self
+        badge.action = #selector(badgeTapped)
+        badge.widthAnchor.constraint(equalToConstant: 56).isActive = true
+        addSubview(badge)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        label.textColor = .white
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            badge.leadingAnchor.constraint(equalTo: leadingAnchor),
+            badge.centerYAnchor.constraint(equalTo: centerYAnchor),
+            scrubber.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 8),
+            scrubber.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrubber.topAnchor.constraint(equalTo: topAnchor),
+            scrubber.bottomAnchor.constraint(equalTo: bottomAnchor),
+            label.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 10),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        reload()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    static func closeKey(_ size: NSSize) -> NSImage {
+        NSImage(size: size, flipped: false) { r in
+            NSColor(white: 1, alpha: 0.2).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+            let x = NSBezierPath()
+            let c = NSPoint(x: r.midX, y: r.midY), d: CGFloat = 6
+            x.move(to: NSPoint(x: c.x - d, y: c.y - d)); x.line(to: NSPoint(x: c.x + d, y: c.y + d))
+            x.move(to: NSPoint(x: c.x - d, y: c.y + d)); x.line(to: NSPoint(x: c.x + d, y: c.y - d))
+            x.lineWidth = 2.2
+            x.lineCapStyle = .round
+            NSColor.white.setStroke()
+            x.stroke()
+            return true
+        }
+    }
+    @objc private func badgeTapped() { onBadgeTap?() }
+
+    /// Redraws the boxes ~30 times a second while something moves (a live dot or a score flash),
+    /// and only while the scores are on the Touch Bar.
+    private var animation: Timer?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        animation?.invalidate()
+        animation = nil
+        guard window != nil else { return }
+        animation = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(animation!, forMode: .common)
+    }
+
+    private func tick() {
+        let now = CACurrentMediaTime()
+        for (i, g) in scores.games.enumerated() {
+            let flashing = NBAScores.flashes[g.id].map { now - $0.at < NBAScores.flashSeconds + 0.1 } ?? false
+            if g.state == "in" || flashing { scrubber.itemViewForItem(at: i)?.needsDisplay = true }
+        }
+    }
+
+    func reload() {
+        label.stringValue = scores.message
+        label.isHidden = scores.message.isEmpty
+        scrubber.reloadData()
+    }
+
+    func numberOfItems(for scrubber: NSScrubber) -> Int { scores.games.count }
+
+    func scrubber(_ scrubber: NSScrubber, viewForItemAt index: Int) -> NSScrubberItemView {
+        let v = scrubber.makeItem(withIdentifier: Self.itemId, owner: nil) as? GameItemView ?? GameItemView()
+        v.game = scores.games[index]
+        return v
+    }
+
+    func scrubber(_ scrubber: NSScrubber, layout: NSScrubberFlowLayout, sizeForItemAt index: Int) -> NSSize {
+        NSSize(width: ceil(GameItemView.width(of: scores.games[index])), height: 30)
+    }
+}
+
+final class GameItemView: NSScrubberItemView {
+    var game: NBAGame? { didSet { needsDisplay = true } }
+    private static let teamFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+    private static let statusFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+    private static let padding: CGFloat = 8
+
+    /// "WSH 37  MIA 41" once it has started, "WSH @ MIA" before.
+    static func teams(_ g: NBAGame) -> String {
+        g.state == "pre" ? "\(g.away) @ \(g.home)" : "\(g.away) \(g.awayScore)  \(g.home) \(g.homeScore)"
+    }
+
+    private static func width(_ s: String, _ f: NSFont) -> CGFloat {
+        NSAttributedString(string: s, attributes: [.font: f]).size().width
+    }
+
+    private static let logo: CGFloat = 24, gap: CGFloat = 6
+
+    static func width(of g: NBAGame) -> CGFloat {
+        max(width(teams(g), teamFont), width(g.status, statusFont) + dotRoom) + padding * 2 + (logo + gap) * 2
+    }
+
+    static let gold = NSColor(srgbRed: 1, green: 0.8, blue: 0.25, alpha: 1)
+    static let liveOrange = NSColor(srgbRed: 1, green: 0.62, blue: 0.2, alpha: 1)
+    static let liveRed = NSColor(srgbRed: 1, green: 0.27, blue: 0.23, alpha: 1)
+    private static let dotRoom: CGFloat = 9
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let g = game else { return }
+        let now = CACurrentMediaTime()
+        // 1 right after a basket, fading to 0 over flashSeconds.
+        let flash = NBAScores.flashes[g.id]
+        let glow = flash.map { max(0, 1 - (now - $0.at) / NBAScores.flashSeconds) } ?? 0
+
+        let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 7, yRadius: 7)
+        NSColor(white: 1, alpha: 0.14).setFill()
+        box.fill()
+        if glow > 0 {
+            Self.gold.withAlphaComponent(0.22 * glow).setFill()
+            box.fill()
+            Self.gold.withAlphaComponent(glow).setStroke()
+            box.lineWidth = 1.5
+            box.stroke()
+        }
+
+        // Away team's logo on the left, home team's on the right, the text between them.
+        let y = (bounds.height - Self.logo) / 2
+        NBAScores.logos[g.awayLogo]?.draw(in: NSRect(x: Self.padding, y: y, width: Self.logo, height: Self.logo))
+        NBAScores.logos[g.homeLogo]?.draw(in: NSRect(x: bounds.maxX - Self.padding - Self.logo, y: y, width: Self.logo, height: Self.logo))
+        var x = Self.padding + Self.logo + Self.gap
+
+        // Top line: "WSH +3" in gold right after a basket, otherwise the clock / tip-off / Final.
+        if let flash, glow > 0 {
+            NSAttributedString(string: "\(flash.team) +\(flash.points)", attributes: [.font: Self.statusFont, .foregroundColor: Self.gold])
+                .draw(at: NSPoint(x: x, y: 16))
+        } else {
+            if g.state == "in" {
+                // A red "live" dot that slowly breathes.
+                let pulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(now * 2 * .pi / 1.6))
+                Self.liveRed.withAlphaComponent(pulse).setFill()
+                NSBezierPath(ovalIn: NSRect(x: x, y: 19.5, width: 5, height: 5)).fill()
+                x += Self.dotRoom
+            }
+            let color = g.state == "in" ? Self.liveOrange : NSColor(white: 1, alpha: 0.75)
+            NSAttributedString(string: g.status, attributes: [.font: Self.statusFont, .foregroundColor: color])
+                .draw(at: NSPoint(x: x, y: 16))
+            if g.state == "in" { x -= Self.dotRoom }
+        }
+
+        // Bottom line, with the scoring team's number lit up gold.
+        let line = NSMutableAttributedString(string: Self.teams(g), attributes: [.font: Self.teamFont, .foregroundColor: NSColor.white])
+        if let flash, glow > 0, g.state != "pre" {
+            let score = flash.home ? g.homeScore : g.awayScore
+            let prefix = flash.home ? "\(g.away) \(g.awayScore)  \(g.home) " : "\(g.away) "
+            let lit = NSColor.white.blended(withFraction: glow, of: Self.gold) ?? Self.gold
+            line.addAttribute(.foregroundColor, value: lit, range: NSRange(location: (prefix as NSString).length, length: (score as NSString).length))
+        }
+        line.draw(at: NSPoint(x: x, y: 1))
+    }
+}
+
+// MARK: - App
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
+    let trayId = NSTouchBarItem.Identifier("com.nbascores.tray")
+    let logoId = NSTouchBarItem.Identifier("com.nbascores.logo")
+    let scoresId = NSTouchBarItem.Identifier("com.nbascores.scores")
+    let emptyId = NSTouchBarItem.Identifier("com.nbascores.empty")
+    let scores = NBAScores()
+    /// The NBA logo alone, on the left of the Touch Bar. Tap it for the scores.
+    var homeBar: NSTouchBar!
+    /// Today's games. Tap the logo again to go back to just the logo.
+    var scoresBar: NSTouchBar!
+    var scoresView: ScoresView!
+    var logoButton: NSButton!
+    var trayButton: NSButton!
+    var statusItem: NSStatusItem!
+    var timer: Timer?
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        scoresView = ScoresView(scores: scores)
+        scoresView.widthAnchor.constraint(equalToConstant: 560).isActive = true   // fits the 13" Touch Bar
+        scoresView.onBadgeTap = { [weak self] in self?.showHome() }
+        scores.onChange = { [weak self] in self?.scoresView.reload() }
+
+        logoButton = NSButton(image: Badge.image(height: 28), target: self, action: #selector(showScores))
+        logoButton.isBordered = false
+        logoButton.imageScaling = .scaleProportionallyDown
+        logoButton.widthAnchor.constraint(equalToConstant: 72).isActive = true
+
+        homeBar = NSTouchBar()
+        homeBar.delegate = self
+        homeBar.defaultItemIdentifiers = [logoId]
+        homeBar.escapeKeyReplacementItemIdentifier = emptyId   // no ✕ where the Esc key would be
+        scoresBar = NSTouchBar()
+        scoresBar.delegate = self
+        scoresBar.defaultItemIdentifiers = [scoresId]
+        scoresBar.escapeKeyReplacementItemIdentifier = emptyId
+
+        // A Control Strip button too: it brings the logo back if something covers it.
+        // Having one also keeps brightness/volume showing on the right.
+        let tray = NSCustomTouchBarItem(identifier: trayId)
+        trayButton = NSButton(image: Badge.image(height: 24), target: self, action: #selector(showHome))
+        trayButton.isBordered = false
+        trayButton.imageScaling = .scaleProportionallyDown
+        tray.view = trayButton
+        PrivateTouchBar.addSystemTrayItem(tray)
+        PrivateTouchBar.setControlStripPresence(trayId, true)
+
+        // The official league logo, from ESPN (loaded when the app runs, not shipped inside it).
+        URLSession.shared.dataTask(with: URL(string: "https://a.espncdn.com/i/teamlogos/leagues/500/nba.png")!) { data, _, _ in
+            guard let data, let logo = NSImage(data: data) else { return }
+            logo.size = NSSize(width: 30, height: 30)
+            DispatchQueue.main.async {
+                self.logoButton.image = Self.key(with: logo, size: NSSize(width: 72, height: 30))
+                self.trayButton.image = logo
+            }
+        }.resume()
+
+        // Menu bar icon: show the scores, or quit.
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "basketball.fill", accessibilityDescription: "NBA scores")
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: "Show scores on Touch Bar", action: #selector(showScores), keyEquivalent: ""))
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit NBA Scores", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        statusItem.menu = menu
+
+        scores.refresh()
+        // ESPN updates live scores about every 10 s (measured), so check every 5 s while a game is
+        // live, and once a minute otherwise.
+        var lastCheck = Date()
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let live = self.scores.games.contains { $0.state == "in" }
+            if live || Date().timeIntervalSince(lastCheck) >= 60 {
+                lastCheck = Date()
+                self.scores.refresh()
+            }
+        }
+        // macOS doesn't bring a bar back once something covers it, so put the logo back on every app
+        // switch and screen unlock (what MTMR does too).
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(restoreHome), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(restoreHome), name: .init("com.apple.screenIsUnlocked"), object: nil)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(pause), name: .init("com.nbascores.pause"), object: nil)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(resume), name: .init("com.nbascores.resume"), object: nil)
+        showHome()
+    }
+
+    func touchBar(_ touchBar: NSTouchBar, makeItemForIdentifier id: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
+        let item = NSCustomTouchBarItem(identifier: id)
+        switch id {
+        case logoId: item.view = logoButton
+        case scoresId: item.view = scoresView
+        case emptyId:
+            let empty = NSView(frame: NSRect(x: 0, y: 0, width: 0, height: 30))
+            empty.isHidden = true
+            item.view = empty
+        default: return nil
+        }
+        return item
+    }
+
+    /// A wide grey key with the logo filling its height (the logo is tall and thin, so on its own it's tiny).
+    static func key(with logo: NSImage, size: NSSize) -> NSImage {
+        NSImage(size: size, flipped: false) { r in
+            NSColor(white: 1, alpha: 0.2).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+            // The ESPN picture has empty space around the logo (500x500, logo at x 149-351, y 20-479).
+            let crop = NSRect(x: 149, y: 20, width: 203, height: 460)
+            let h = r.height - 4, w = h * crop.width / crop.height
+            logo.draw(in: NSRect(x: r.midX - w / 2, y: 2, width: w, height: h),
+                      from: NSRect(x: crop.minX / 500 * logo.size.width, y: crop.minY / 500 * logo.size.height,
+                                   width: crop.width / 500 * logo.size.width, height: crop.height / 500 * logo.size.height),
+                      operation: .sourceOver, fraction: 1)
+            return true
+        }
+    }
+
+    @objc func showHome() { present(homeBar) }
+
+    @objc func showScores() {
+        scores.refresh()
+        present(scoresBar)
+    }
+
+    private func present(_ bar: NSTouchBar) {
+        PrivateTouchBar.showCloseBox(false)
+        PrivateTouchBar.present(bar, trayId: trayId)
+        DispatchQueue.main.async { Self.hideCloseButtons() }
+    }
+
+    /// Another app can ask NBA Scores not to come back on top for a while (say, while it shows
+    /// something you need to answer): post "com.nbascores.pause", then "com.nbascores.resume".
+    private var paused = false
+    @objc private func pause() { paused = true }
+    @objc private func resume() { paused = false }
+
+    /// Puts the logo back if nothing of ours is showing.
+    @objc func restoreHome() {
+        guard !paused, !homeBar.isVisible, !scoresBar.isVisible else { return }
+        showHome()
+    }
+
+    /// The close-box setting alone doesn't remove every ✕, so hide any that's left.
+    static func hideCloseButtons() {
+        guard let cls = NSClassFromString("NSFunctionRow") as? NSObject.Type else { return }
+        let sel = NSSelectorFromString("_topLevelFunctionRowViews")
+        guard cls.responds(to: sel), let views = cls.perform(sel)?.takeUnretainedValue() as? [NSView] else { return }
+        func strip(_ v: NSView) {
+            if let b = v as? NSButton {
+                let title = b.title.lowercased(), img = b.image?.name() ?? ""
+                if title == "x" || title == "esc" || img.contains("close") || img.contains("dismiss") || b.action == NSSelectorFromString("dismiss:") {
+                    b.isHidden = true
+                    b.frame = .zero
+                }
+            }
+            v.subviews.forEach(strip)
+        }
+        views.forEach(strip)
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

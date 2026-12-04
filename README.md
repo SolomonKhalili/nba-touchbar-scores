@@ -1,0 +1,79 @@
+# NBA Touch Bar Scores
+
+Tonight's NBA games, live on your MacBook Pro's Touch Bar.
+
+An NBA logo sits on the left of your Touch Bar. Tap it to see every game of the day: team logos, the score, and the quarter and clock, or the tip-off time if the game hasn't started. Tap the ✕ key to close them.
+
+![Scores on the Touch Bar](docs/touchbar.png)
+
+![The NBA logo, waiting on the left](docs/touchbar-home.png)
+
+## What it does
+
+- **Every game today.** Each game gets its own box with both team logos (away on the left, home on the right).
+- **Live games breathe.** A red dot pulses next to the clock while a game is being played.
+- **Baskets light up.** When a team scores, its box glows gold, its score turns gold and the top line shows the points (like `WSH +3`) for a couple of seconds.
+- **Busy nights scroll.** When there are more games than fit, swipe left and right on the Touch Bar.
+- **Starts by itself.** It opens when you log in to your Mac, so you never have to start it.
+- **Live scores.** Scores update within seconds while games are on.
+
+## What you need
+
+- A MacBook Pro with a Touch Bar (2016 to 2022 models)
+- macOS 11 Big Sur or newer. Tested on macOS 15.6 with a 13-inch M1 MacBook Pro.
+- Apple's free Command Line Tools, which the install uses to build the app. If you don't have them, the installer tells you how to get them. It's one command: `xcode-select --install`.
+- Under **System Settings > Keyboard > Touch Bar Settings**, "Touch Bar shows" set to **App Controls** with **Show Control Strip** turned on. This is the Mac's default setting.
+
+## Install
+
+Open the **Terminal** app and paste these lines:
+
+```bash
+git clone https://github.com/SolomonKhalili/nba-touchbar-scores.git
+cd nba-touchbar-scores
+./install.sh
+```
+
+That's it. The installer:
+
+1. builds the app and puts **NBA Scores** in your Applications folder,
+2. sets it to start every time you log in,
+3. starts it right away, so the NBA logo shows up on the left of your Touch Bar.
+
+To update later, run `git pull` and then `./install.sh` again inside the same folder.
+
+## Use it
+
+| You do | It does |
+| --- | --- |
+| Tap the NBA logo | Shows today's games |
+| Swipe left or right on the games | Shows more games |
+| Tap the ✕ key at the start of the scores | Closes the scores (back to just the NBA logo) |
+| Click the basketball in the menu bar | Show scores, or quit |
+
+## Uninstall
+
+In Terminal, inside the folder you installed from:
+
+```bash
+./uninstall.sh
+```
+
+This stops the app, removes it from your Applications folder and stops it from starting at login.
+
+## How it works
+
+- Scores come from ESPN's free public scoreboard feed and are checked every 5 seconds during live games and once a minute otherwise. ESPN doesn't officially offer this feed for apps, so it could change or stop working someday.
+- "Today" means your Mac's date. Tip-off times are shown in your own time zone.
+- The NBA and team logos are downloaded from ESPN while the app runs. No logo files ship with this project.
+- The app uses private macOS Touch Bar functions (the same ones as [MTMR](https://github.com/Toxblh/MTMR) and [Pock](https://github.com/pock/pock)) to show on the Touch Bar outside of its own window. Apple could change these in a future macOS update.
+
+Everything is in one Swift file, `Sources/main.swift`. `build.sh` compiles it with `swiftc`, with no Xcode project needed.
+
+## Not affiliated with the NBA
+
+This is a fan project. It is not made, endorsed or sponsored by the NBA, its teams or ESPN. The NBA name, the NBA logo and team logos are trademarks of NBA Properties, Inc. and the teams.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
