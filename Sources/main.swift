@@ -188,6 +188,40 @@ enum Badge {
     }
 }
 
+// MARK: - Opening / closing animation
+
+/// Slides a view sideways and fades it (Core Animation on its layer). `keep` holds the end state.
+func slideFade(_ v: NSView, dx: (CGFloat, CGFloat), alpha: (Float, Float), delay: Double, duration: Double, spring: Bool, keep: Bool = false) {
+    v.wantsLayer = true
+    guard let l = v.layer else { return }
+    let t0 = CACurrentMediaTime() + delay
+    let move: CABasicAnimation
+    if spring {
+        let sp = CASpringAnimation(keyPath: "transform.translation.x")
+        sp.damping = 13; sp.stiffness = 260; sp.mass = 0.8; sp.initialVelocity = 0
+        sp.duration = sp.settlingDuration
+        move = sp
+    } else {
+        move = CABasicAnimation(keyPath: "transform.translation.x")
+        move.duration = duration
+        move.timingFunction = CAMediaTimingFunction(name: .easeIn)
+    }
+    move.fromValue = dx.0; move.toValue = dx.1
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.fromValue = alpha.0; fade.toValue = alpha.1; fade.duration = duration
+    for a in [move, fade] as [CAAnimation] {
+        a.beginTime = t0
+        a.fillMode = keep ? .both : .backwards
+        a.isRemovedOnCompletion = !keep
+    }
+    l.add(move, forKey: "slide"); l.add(fade, forKey: "fade")
+    if !keep { l.opacity = alpha.1 }
+}
+
+func resetAnimation(_ v: NSView) {
+    v.layer?.removeAnimation(forKey: "slide"); v.layer?.removeAnimation(forKey: "fade"); v.layer?.opacity = 1
+}
+
 // MARK: - The bar: one box per game, swipe sideways when they don't all fit
 
 final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelegate {
@@ -255,6 +289,36 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
     }
     @objc private func badgeTapped() { onBadgeTap?() }
 
+    private func visibleItems() -> [NSView] {
+        (0..<scores.games.count).compactMap { scrubber.itemViewForItem(at: $0) }.filter { !$0.isHidden && $0.frame.minX < scrubber.bounds.maxX + 400 }
+    }
+
+    /// The ✕ slides in where the logo was, then the games cascade in one after another with a little bounce.
+    func animateIn() {
+        layoutSubtreeIfNeeded()
+        slideFade(badge, dx: (-18, 0), alpha: (0, 1), delay: 0, duration: 0.18, spring: true)
+        slideFade(label, dx: (-24, 0), alpha: (0, 1), delay: 0.06, duration: 0.2, spring: true)
+        for (i, v) in visibleItems().enumerated() {
+            slideFade(v, dx: (-34, 0), alpha: (0, 1), delay: 0.06 + Double(i) * 0.07, duration: 0.2, spring: true)
+        }
+    }
+
+    /// The games slide back out (last one first), then the ✕ fades; `done` runs when it's finished.
+    func animateOut(_ done: @escaping () -> Void) {
+        let items = visibleItems()
+        for (i, v) in items.reversed().enumerated() {
+            slideFade(v, dx: (0, -30), alpha: (1, 0), delay: Double(i) * 0.04, duration: 0.14, spring: false, keep: true)
+        }
+        let total = Double(items.count) * 0.04 + 0.12
+        slideFade(badge, dx: (0, -12), alpha: (1, 0), delay: total - 0.06, duration: 0.12, spring: false, keep: true)
+        slideFade(label, dx: (0, -12), alpha: (1, 0), delay: 0, duration: 0.12, spring: false, keep: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + total + 0.1) { [weak self] in
+            guard let self else { return }
+            done()
+            ([self.badge, self.label] + items).forEach(resetAnimation)
+        }
+    }
+
     /// Redraws the boxes ~30 times a second while something moves (a live dot or a score flash),
     /// and only while the scores are on the Touch Bar.
     private var animation: Timer?
@@ -311,6 +375,8 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
 
 final class GameItemView: NSScrubberItemView {
     var game: NBAGame? { didSet { needsDisplay = true } }
+    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
+    required init?(coder: NSCoder) { fatalError() }
     // Scoreboard look: logo on each side, clock on top, score underneath. No team names (saves room).
     private static let scoreFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold)
     private static let statusFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
@@ -403,14 +469,14 @@ final class GameItemView: NSScrubberItemView {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     let trayId = NSTouchBarItem.Identifier("com.nbascores.tray")
-    let logoId = NSTouchBarItem.Identifier("com.nbascores.logo")
-    let scoresId = NSTouchBarItem.Identifier("com.nbascores.scores")
+    let stageId = NSTouchBarItem.Identifier("com.nbascores.stage")
     let emptyId = NSTouchBarItem.Identifier("com.nbascores.empty")
     let scores = NBAScores()
-    /// The NBA logo alone, on the left of the Touch Bar. Tap it for the scores.
-    var homeBar: NSTouchBar!
-    /// Today's games. Tap the logo again to go back to just the logo.
-    var scoresBar: NSTouchBar!
+    /// One bar for both states (the NBA logo alone, or today's games). Switching inside it lets us
+    /// animate the change ourselves instead of macOS sliding a whole new bar in.
+    var bar: NSTouchBar!
+    let stage = NSView()
+    private(set) var showingScores = false
     var scoresView: ScoresView!
     var logoButton: NSButton!
     var trayButton: NSButton!
@@ -427,14 +493,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         logoButton.imageScaling = .scaleProportionallyDown
         logoButton.widthAnchor.constraint(equalToConstant: 72).isActive = true
 
-        homeBar = NSTouchBar()
-        homeBar.delegate = self
-        homeBar.defaultItemIdentifiers = [logoId]
-        homeBar.escapeKeyReplacementItemIdentifier = emptyId   // no ✕ where the Esc key would be
-        scoresBar = NSTouchBar()
-        scoresBar.delegate = self
-        scoresBar.defaultItemIdentifiers = [scoresId]
-        scoresBar.escapeKeyReplacementItemIdentifier = emptyId
+        stage.translatesAutoresizingMaskIntoConstraints = false
+        for v in [logoButton!, scoresView!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; stage.addSubview(v) }
+        NSLayoutConstraint.activate([
+            stage.widthAnchor.constraint(equalToConstant: 560), stage.heightAnchor.constraint(equalToConstant: 30),
+            logoButton.leadingAnchor.constraint(equalTo: stage.leadingAnchor), logoButton.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
+            scoresView.leadingAnchor.constraint(equalTo: stage.leadingAnchor), scoresView.topAnchor.constraint(equalTo: stage.topAnchor),
+            scoresView.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+        ])
+        scoresView.isHidden = true
+        bar = NSTouchBar()
+        bar.delegate = self
+        bar.defaultItemIdentifiers = [stageId]
+        bar.escapeKeyReplacementItemIdentifier = emptyId   // no ✕ where the Esc key would be
 
         // A Control Strip button too: it brings the logo back if something covers it.
         // Having one also keeps brightness/volume showing on the right.
@@ -481,8 +552,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     func touchBar(_ touchBar: NSTouchBar, makeItemForIdentifier id: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
         let item = NSCustomTouchBarItem(identifier: id)
         switch id {
-        case logoId: item.view = logoButton
-        case scoresId: item.view = scoresView
+        case stageId: item.view = stage
         case emptyId:
             let empty = NSView(frame: NSRect(x: 0, y: 0, width: 0, height: 30))
             empty.isHidden = true
@@ -508,11 +578,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         }
     }
 
-    @objc func showHome() { present(homeBar) }
+    /// Back to just the NBA logo: the games slide out, then the logo key slides back in.
+    @objc func showHome() {
+        if !bar.isVisible { present(bar) }
+        guard showingScores else { return }
+        showingScores = false
+        scoresView.animateOut { [weak self] in
+            guard let self else { return }
+            self.scoresView.isHidden = true
+            self.logoButton.isHidden = false
+            slideFade(self.logoButton, dx: (-18, 0), alpha: (0, 1), delay: 0, duration: 0.18, spring: true)
+        }
+    }
 
+    /// Tap the logo: it slides away, the ✕ takes its place and today's games cascade in.
     @objc func showScores() {
         scores.refresh()
-        present(scoresBar)
+        if !bar.isVisible { present(bar) }
+        guard !showingScores else { return }
+        showingScores = true
+        slideFade(logoButton, dx: (0, -14), alpha: (1, 0), delay: 0, duration: 0.12, spring: false, keep: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self, self.showingScores else { return }
+            self.logoButton.isHidden = true
+            resetAnimation(self.logoButton)
+            self.scoresView.isHidden = false
+            self.scoresView.animateIn()
+        }
     }
 
     private func present(_ bar: NSTouchBar) {
@@ -529,8 +621,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
 
     /// Puts the logo back if nothing of ours is showing.
     @objc func restoreHome() {
-        guard !paused, !homeBar.isVisible, !scoresBar.isVisible else { return }
-        showHome()
+        guard !paused, !bar.isVisible else { return }
+        present(bar)
     }
 
     /// The close-box setting alone doesn't remove every ✕, so hide any that's left.
