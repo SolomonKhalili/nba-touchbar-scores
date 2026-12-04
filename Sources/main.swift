@@ -311,29 +311,33 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
 
 final class GameItemView: NSScrubberItemView {
     var game: NBAGame? { didSet { needsDisplay = true } }
-    private static let teamFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+    // Scoreboard look: logo on each side, clock on top, score underneath. No team names (saves room).
+    private static let scoreFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold)
     private static let statusFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
-    private static let padding: CGFloat = 8
-
-    /// "WSH 37  MIA 41" once it has started, "WSH @ MIA" before.
-    static func teams(_ g: NBAGame) -> String {
-        g.state == "pre" ? "\(g.away) @ \(g.home)" : "\(g.away) \(g.awayScore)  \(g.home) \(g.homeScore)"
-    }
+    private static let timeFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+    private static let pad: CGFloat = 5, logo: CGFloat = 26, gap: CGFloat = 4, dash: CGFloat = 16
+    private static let dotRoom: CGFloat = 9
 
     private static func width(_ s: String, _ f: NSFont) -> CGFloat {
         NSAttributedString(string: s, attributes: [.font: f]).size().width
     }
-
-    private static let logo: CGFloat = 24, gap: CGFloat = 6
+    private static func scoreW(_ g: NBAGame) -> CGFloat { max(width(g.awayScore, scoreFont), width(g.homeScore, scoreFont), width("00", scoreFont)) }
 
     static func width(of g: NBAGame) -> CGFloat {
-        max(width(teams(g), teamFont), width(g.status, statusFont) + dotRoom) + padding * 2 + (logo + gap) * 2
+        let middle = g.state == "pre"
+            ? width(g.status, timeFont)
+            : max(scoreW(g) * 2 + dash, width(g.status, statusFont) + (g.state == "in" ? dotRoom : 0))
+        return ceil(middle) + 2 * (pad + logo + gap)
     }
 
     static let gold = NSColor(srgbRed: 1, green: 0.8, blue: 0.25, alpha: 1)
     static let liveOrange = NSColor(srgbRed: 1, green: 0.62, blue: 0.2, alpha: 1)
     static let liveRed = NSColor(srgbRed: 1, green: 0.27, blue: 0.23, alpha: 1)
-    private static let dotRoom: CGFloat = 9
+
+    private func text(_ s: String, _ f: NSFont, _ c: NSColor, centerX: CGFloat, y: CGFloat) {
+        let a = NSAttributedString(string: s, attributes: [.font: f, .foregroundColor: c])
+        a.draw(at: NSPoint(x: centerX - a.size().width / 2, y: y))
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let g = game else { return }
@@ -346,46 +350,56 @@ final class GameItemView: NSScrubberItemView {
         NSColor(white: 1, alpha: 0.14).setFill()
         box.fill()
         if glow > 0 {
-            Self.gold.withAlphaComponent(0.22 * glow).setFill()
-            box.fill()
-            Self.gold.withAlphaComponent(glow).setStroke()
-            box.lineWidth = 1.5
-            box.stroke()
+            Self.gold.withAlphaComponent(0.18 * glow).setFill(); box.fill()
+            Self.gold.withAlphaComponent(glow).setStroke(); box.lineWidth = 1.5; box.stroke()
         }
 
-        // Away team's logo on the left, home team's on the right, the text between them.
-        let y = (bounds.height - Self.logo) / 2
-        NBAScores.logos[g.awayLogo]?.draw(in: NSRect(x: Self.padding, y: y, width: Self.logo, height: Self.logo))
-        NBAScores.logos[g.homeLogo]?.draw(in: NSRect(x: bounds.maxX - Self.padding - Self.logo, y: y, width: Self.logo, height: Self.logo))
-        var x = Self.padding + Self.logo + Self.gap
-
-        // Top line: "WSH +3" in gold right after a basket, otherwise the clock / tip-off / Final.
+        // Logos: away on the left, home on the right. The team that just scored glows gold.
+        let ly = (bounds.height - Self.logo) / 2
+        let awayR = NSRect(x: Self.pad, y: ly, width: Self.logo, height: Self.logo)
+        let homeR = NSRect(x: bounds.maxX - Self.pad - Self.logo, y: ly, width: Self.logo, height: Self.logo)
         if let flash, glow > 0 {
-            NSAttributedString(string: "\(flash.team) +\(flash.points)", attributes: [.font: Self.statusFont, .foregroundColor: Self.gold])
-                .draw(at: NSPoint(x: x, y: 16))
+            let r = (flash.home ? homeR : awayR).insetBy(dx: -1.5, dy: -1.5)
+            let ring = NSBezierPath(ovalIn: r)
+            Self.gold.withAlphaComponent(0.28 * glow).setFill(); ring.fill()
+            Self.gold.withAlphaComponent(glow).setStroke(); ring.lineWidth = 1.5; ring.stroke()
+        }
+        NBAScores.logos[g.awayLogo]?.draw(in: awayR)
+        NBAScores.logos[g.homeLogo]?.draw(in: homeR)
+
+        let mid = bounds.midX
+        if g.state == "pre" {
+            // Before tip-off: just the time, between the two logos.
+            text(g.status, Self.timeFont, NSColor(white: 1, alpha: 0.85), centerX: mid, y: (bounds.height - 15) / 2)
+            return
+        }
+
+        // Score line: away score, a dash, home score. The scorer's number lights up gold.
+        let sw = Self.scoreW(g)
+        let awayX = mid - Self.dash / 2 - sw / 2, homeX = mid + Self.dash / 2 + sw / 2
+        let lit = NSColor.white.blended(withFraction: glow, of: Self.gold) ?? Self.gold
+        let awayC = (flash.map { !$0.home } ?? false) && glow > 0 ? lit : NSColor.white
+        let homeC = (flash.map { $0.home } ?? false) && glow > 0 ? lit : NSColor.white
+        text(g.awayScore, Self.scoreFont, awayC, centerX: awayX, y: 1)
+        text("–", Self.scoreFont, NSColor(white: 1, alpha: 0.45), centerX: mid, y: 1)
+        text(g.homeScore, Self.scoreFont, homeC, centerX: homeX, y: 1)
+
+        // Top line: "+2" over the team that just scored, otherwise the clock / Final.
+        if let flash, glow > 0 {
+            text("+\(flash.points)", Self.statusFont, Self.gold, centerX: flash.home ? homeX : awayX, y: 17)
         } else {
+            let color = g.state == "in" ? Self.liveOrange : NSColor(white: 1, alpha: 0.75)
+            let tw = Self.width(g.status, Self.statusFont) + (g.state == "in" ? Self.dotRoom : 0)
+            var x = mid - tw / 2
             if g.state == "in" {
                 // A red "live" dot that slowly breathes.
                 let pulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(now * 2 * .pi / 1.6))
                 Self.liveRed.withAlphaComponent(pulse).setFill()
-                NSBezierPath(ovalIn: NSRect(x: x, y: 19.5, width: 5, height: 5)).fill()
+                NSBezierPath(ovalIn: NSRect(x: x, y: 20.5, width: 5, height: 5)).fill()
                 x += Self.dotRoom
             }
-            let color = g.state == "in" ? Self.liveOrange : NSColor(white: 1, alpha: 0.75)
-            NSAttributedString(string: g.status, attributes: [.font: Self.statusFont, .foregroundColor: color])
-                .draw(at: NSPoint(x: x, y: 16))
-            if g.state == "in" { x -= Self.dotRoom }
+            NSAttributedString(string: g.status, attributes: [.font: Self.statusFont, .foregroundColor: color]).draw(at: NSPoint(x: x, y: 17))
         }
-
-        // Bottom line, with the scoring team's number lit up gold.
-        let line = NSMutableAttributedString(string: Self.teams(g), attributes: [.font: Self.teamFont, .foregroundColor: NSColor.white])
-        if let flash, glow > 0, g.state != "pre" {
-            let score = flash.home ? g.homeScore : g.awayScore
-            let prefix = flash.home ? "\(g.away) \(g.awayScore)  \(g.home) " : "\(g.away) "
-            let lit = NSColor.white.blended(withFraction: glow, of: Self.gold) ?? Self.gold
-            line.addAttribute(.foregroundColor, value: lit, range: NSRange(location: (prefix as NSString).length, length: (score as NSString).length))
-        }
-        line.draw(at: NSPoint(x: x, y: 1))
     }
 }
 
