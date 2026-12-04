@@ -6,8 +6,6 @@ An NBA logo sits on the left of your Touch Bar. Tap it to see every game of the 
 
 ![Scores on the Touch Bar: a basket lights up the team's logo in gold with +2 above its score](docs/demo.gif)
 
-![The NBA logo, waiting on the left](docs/touchbar-home.png)
-
 ## What it does
 
 - **Every game today.** Each game gets a compact scoreboard box: the two team logos (away on the left, home on the right), the clock on top and the score underneath.
