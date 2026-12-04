@@ -1,6 +1,6 @@
 import Cocoa
 
-// NBA Scores: a basketball button in the Touch Bar's Control Strip. Tap it to see today's NBA games
+// NBA Scores: an NBA logo key on the left of the Touch Bar. Tap it to see today's NBA games
 // (score and quarter once started, tip-off time before), from ESPN's free scoreboard. ✕ closes it.
 
 // MARK: - Private Touch Bar calls (same ones Pock/MTMR-style apps use)
@@ -389,7 +389,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     var scoresView: ScoresView!
     var logoButton: NSButton!
     var trayButton: NSButton!
-    var statusItem: NSStatusItem!
     var timer: Timer?
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -432,14 +431,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
             }
         }.resume()
 
-        // Menu bar icon: show the scores, or quit.
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "basketball.fill", accessibilityDescription: "NBA scores")
-        let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Show scores on Touch Bar", action: #selector(showScores), keyEquivalent: ""))
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit NBA Scores", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        statusItem.menu = menu
 
         scores.refresh()
         // ESPN updates live scores about every 10 s (measured), so check every 5 s while a game is

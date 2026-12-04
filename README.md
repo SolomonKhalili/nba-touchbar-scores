@@ -57,7 +57,6 @@ To update later, run `git pull` and then `./install.sh` again inside the same fo
 | Tap the NBA logo | Shows today's games |
 | Swipe left or right on the games | Shows more games |
 | Tap the ✕ key at the start of the scores | Closes the scores (back to just the NBA logo) |
-| Click the basketball in the menu bar | Show scores, or quit |
 
 ## Uninstall
 
