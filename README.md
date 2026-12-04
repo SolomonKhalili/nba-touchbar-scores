@@ -20,19 +20,27 @@ An NBA logo sits on the left of your Touch Bar. Tap it to see every game of the 
 ## What you need
 
 - A MacBook Pro with a Touch Bar (2016 to 2022 models)
-- macOS 11 Big Sur or newer. Tested on macOS 15.6 with a 13-inch M1 MacBook Pro; older versions aren't tested yet.
-- Apple's free Command Line Tools, which the install uses to build the app. If you don't have them, the installer tells you how to get them. It's one command: `xcode-select --install`.
-- Under **System Settings > Keyboard > Touch Bar Settings**, "Touch Bar shows" set to **App Controls** with **Show Control Strip** turned on. This is the Mac's default setting.
+- macOS 11 Big Sur or newer, Intel or Apple Silicon. Tested on a 2020 13-inch M1 MacBook Pro with macOS 15.6. It hasn't been tried on older macOS versions or Intel Macs yet: if you try it, please [open an issue](https://github.com/SolomonKhalili/nba-touchbar-scores/issues) and say whether it worked.
+- Apple's free Command Line Tools (they include `git` and the Swift compiler the installer uses). See step 1 below.
+- Under **System Settings > Keyboard > Touch Bar Settings** (**System Preferences > Keyboard** on macOS 12 and older), "Touch Bar shows" set to **App Controls** with **Show Control Strip** turned on. This is the Mac's default setting.
 
 ## Install
 
-Open the **Terminal** app and paste these lines:
+Open the **Terminal** app.
 
-```bash
-git clone https://github.com/SolomonKhalili/nba-touchbar-scores.git
-cd nba-touchbar-scores
-./install.sh
-```
+1. If you've never installed Apple's Command Line Tools, run this first and click **Install** in the window that pops up (skip it if it says they're already installed):
+
+   ```bash
+   xcode-select --install
+   ```
+
+2. Then paste these lines:
+
+   ```bash
+   git clone https://github.com/SolomonKhalili/nba-touchbar-scores.git
+   cd nba-touchbar-scores
+   ./install.sh
+   ```
 
 That's it. The installer:
 
@@ -65,7 +73,7 @@ This stops the app, removes it from your Applications folder and stops it from s
 
 - Scores come from ESPN's free public scoreboard feed and are checked every 5 seconds during live games and once a minute otherwise. ESPN doesn't officially offer this feed for apps, so it could change or stop working someday.
 - "Today" means your Mac's date. Tip-off times are shown in your own time zone.
-- The NBA and team logos are downloaded from ESPN while the app runs. No logo files ship with this project.
+- The app doesn't include any logo files: it downloads the NBA and team logos from ESPN while it runs.
 - The app uses private macOS Touch Bar functions (the same ones as [MTMR](https://github.com/Toxblh/MTMR) and [Pock](https://github.com/pock/pock)) to show on the Touch Bar outside of its own window. Apple could change these in a future macOS update.
 
 Everything is in one Swift file, `Sources/main.swift`. `build.sh` compiles it with `swiftc`, with no Xcode project needed.
