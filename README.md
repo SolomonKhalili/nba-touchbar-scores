@@ -20,7 +20,7 @@ An NBA logo sits on the left of your Touch Bar. Tap it to see every game of the 
 ## What you need
 
 - A MacBook Pro with a Touch Bar (2016 to 2022 models)
-- macOS 11 Big Sur or newer. Tested on macOS 15.6 with a 13-inch M1 MacBook Pro.
+- macOS 11 Big Sur or newer. Tested on macOS 15.6 with a 13-inch M1 MacBook Pro; older versions aren't tested yet.
 - Apple's free Command Line Tools, which the install uses to build the app. If you don't have them, the installer tells you how to get them. It's one command: `xcode-select --install`.
 - Under **System Settings > Keyboard > Touch Bar Settings**, "Touch Bar shows" set to **App Controls** with **Show Control Strip** turned on. This is the Mac's default setting.
 
@@ -69,6 +69,10 @@ This stops the app, removes it from your Applications folder and stops it from s
 - The app uses private macOS Touch Bar functions (the same ones as [MTMR](https://github.com/Toxblh/MTMR) and [Pock](https://github.com/pock/pock)) to show on the Touch Bar outside of its own window. Apple could change these in a future macOS update.
 
 Everything is in one Swift file, `Sources/main.swift`. `build.sh` compiles it with `swiftc`, with no Xcode project needed.
+
+## Privacy
+
+The app only talks to ESPN, to get the scores and logos. It collects nothing, has no account or tracking, and sends nothing about you anywhere. All the code is in this repo, and the installer builds the app from it on your own Mac, so what you read is what runs.
 
 ## Not affiliated with the NBA
 
