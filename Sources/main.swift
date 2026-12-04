@@ -59,13 +59,14 @@ final class NBAScores {
     var onChange: (() -> Void)?
     private var loading = false
 
-    /// Today = your Mac's date.
+    /// "Today" = your Mac's date, but until 6 AM it stays on last night's games, so a game that
+    /// runs past midnight doesn't disappear while it's still being played.
     func refresh() {
         guard !loading else { return }
         loading = true
         let day = DateFormatter()
         day.dateFormat = "yyyyMMdd"
-        let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?limit=100&dates=" + day.string(from: Date()))!
+        let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?limit=100&dates=" + day.string(from: Date().addingTimeInterval(-6 * 3600)))!
         // Always ask ESPN, never a saved copy.
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
@@ -275,10 +276,24 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         }
     }
 
+    /// The games currently in the row, so a score update doesn't rebuild it (rebuilding jumps
+    /// the row back to the first game while you're scrolled to another one).
+    private var shownIds: [String] = []
+
     func reload() {
         label.stringValue = scores.message
         label.isHidden = scores.message.isEmpty
-        scrubber.reloadData()
+        let ids = scores.games.map(\.id)
+        guard ids == shownIds else {
+            shownIds = ids
+            scrubber.reloadData()
+            return
+        }
+        // Same games: update each box in place and keep the scroll position.
+        for (i, g) in scores.games.enumerated() {
+            (scrubber.itemViewForItem(at: i) as? GameItemView)?.game = g
+        }
+        scrubber.scrubberLayout.invalidateLayout()   // a box can get wider when a score gains a digit
     }
 
     func numberOfItems(for scrubber: NSScrubber) -> Int { scores.games.count }

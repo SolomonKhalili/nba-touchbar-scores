@@ -71,7 +71,7 @@ This stops the app, removes it from your Applications folder and stops it from s
 ## How it works
 
 - Scores come from ESPN's free public scoreboard feed and are checked every 5 seconds during live games and once a minute otherwise. ESPN doesn't officially offer this feed for apps, so it could change or stop working someday.
-- "Today" means your Mac's date. Tip-off times are shown in your own time zone.
+- "Today" means your Mac's date, except that until 6 AM it keeps showing last night's games, so games that run past midnight stay on. Tip-off times are shown in your own time zone.
 - The app doesn't include any logo files: it downloads the NBA and team logos from ESPN while it runs.
 - The app uses private macOS Touch Bar functions (the same ones as [MTMR](https://github.com/Toxblh/MTMR) and [Pock](https://github.com/pock/pock)) to show on the Touch Bar outside of its own window. Apple could change these in a future macOS update.
 
