@@ -10,10 +10,10 @@ An NBA logo sits on the left of your Touch Bar. Tap it to see every game of the 
 
 ## What it does
 
-- **Every game today.** Each game gets its own box with both team logos (away on the left, home on the right).
+- **Every game today.** Each game gets a compact scoreboard box: the two team logos (away on the left, home on the right), the clock on top and the score underneath.
 - **Live games breathe.** A red dot pulses next to the clock while a game is being played.
-- **Baskets light up.** When a team scores, its box glows gold, its score turns gold and the top line shows the points (like `WSH +3`) for a couple of seconds.
-- **Busy nights scroll.** When there are more games than fit, swipe left and right on the Touch Bar.
+- **Baskets light up.** When a team scores, its box glows gold, its logo and score light up, and the points (`+1`, `+2` or `+3`) appear above its score for a couple of seconds.
+- **Busy nights scroll.** When there are more games than fit, swipe left and right on the Touch Bar. Score updates never move the row, so you stay on the game you scrolled to.
 - **Starts by itself.** It opens when you log in to your Mac, so you never have to start it.
 - **Live scores.** Scores update within seconds while games are on.
 
