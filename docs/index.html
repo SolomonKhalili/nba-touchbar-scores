@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBA Touch Bar Scores for MacBook Pro – by Solomon Khalili</title>
+<meta name="description" content="Live NBA scores on your MacBook Pro's Touch Bar: every game today, team logos, live clock and a gold flash on every basket. Free and open source, by Solomon Khalili.">
+<meta name="author" content="Solomon Khalili">
+<link rel="canonical" href="https://solomonkhalili.github.io/nba-touchbar-scores/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NBA Touch Bar Scores – live NBA scores on your MacBook Pro Touch Bar">
+<meta property="og:description" content="Every NBA game today on your Touch Bar, with team logos, a live clock and a gold flash on every basket. By Solomon Khalili.">
+<meta property="og:url" content="https://solomonkhalili.github.io/nba-touchbar-scores/">
+<meta property="og:image" content="https://solomonkhalili.github.io/nba-touchbar-scores/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "NBA Touch Bar Scores",
+  "operatingSystem": "macOS 11 or newer",
+  "applicationCategory": "SportsApplication",
+  "description": "Live NBA scores on the MacBook Pro Touch Bar.",
+  "url": "https://solomonkhalili.github.io/nba-touchbar-scores/",
+  "codeRepository": "https://github.com/SolomonKhalili/nba-touchbar-scores",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "author": {"@type": "Person", "name": "Solomon Khalili", "url": "https://github.com/SolomonKhalili"}
+}
+</script>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; background: #0d0f12; color: #e8e8ea; }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 24px 72px; }
+  h1 { font-size: 2.2rem; line-height: 1.2; margin: 0 0 12px; }
+  h2 { font-size: 1.3rem; margin: 40px 0 8px; }
+  p.lead { font-size: 1.15rem; color: #b8bac0; margin: 0 0 28px; }
+  img { width: 100%; height: auto; border-radius: 10px; background: #000; }
+  a { color: #f5b82e; }
+  .btn { display: inline-block; margin: 24px 0 0; padding: 12px 20px; border-radius: 8px; background: #f5b82e; color: #111; font-weight: 600; text-decoration: none; }
+  pre { background: #1a1d22; padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: 14px; }
+  ul { padding-left: 20px; }
+  footer { margin-top: 56px; font-size: 14px; color: #8a8d94; }
+</style>
+</head>
+<body>
+<main>
+  <h1>NBA Touch Bar Scores</h1>
+  <p class="lead">Tonight's NBA games, live on your MacBook Pro's Touch Bar: team logos, a live clock and a gold flash on every basket.</p>
+  <img src="demo-animation.gif" alt="NBA scores on a MacBook Pro Touch Bar, with a team's logo lighting up gold after a basket">
+  <a class="btn" href="https://github.com/SolomonKhalili/nba-touchbar-scores">Get it on GitHub</a>
+
+  <h2>What it does</h2>
+  <ul>
+    <li>Shows every NBA game today, each with both team logos, the score, the quarter and the time left.</li>
+    <li>A red dot pulses while a game is live, and scores update within seconds.</li>
+    <li>When a team scores, its logo lights up gold and the points appear above the score.</li>
+    <li>Swipe to scroll on busy nights. It starts by itself when you log in.</li>
+  </ul>
+
+  <h2>Install</h2>
+  <p>Needs a MacBook Pro with a Touch Bar (2016–2022) and macOS 11 or newer. In Terminal:</p>
+  <pre>git clone https://github.com/SolomonKhalili/nba-touchbar-scores.git
+cd nba-touchbar-scores
+./install.sh</pre>
+  <p>Full instructions are in the <a href="https://github.com/SolomonKhalili/nba-touchbar-scores#readme">README</a>.</p>
+
+  <footer>
+    Made by <a href="https://github.com/SolomonKhalili">Solomon Khalili</a>. Free and open source under the MIT license.<br>
+    A fan project, not affiliated with or endorsed by the NBA, its teams or ESPN.
+  </footer>
+</main>
+</body>
+</html>

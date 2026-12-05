@@ -2,6 +2,8 @@
 
 Tonight's NBA games, live on your MacBook Pro's Touch Bar.
 
+Made by [Solomon Khalili](https://github.com/SolomonKhalili) · [Website](https://solomonkhalili.github.io/nba-touchbar-scores/)
+
 An NBA logo sits on the left of your Touch Bar. Tap it to see all of today's games. Each one shows both team logos and the score, along with the quarter and time left. Games that haven't started show their tip-off time instead. Tap the ✕ key to close the scores.
 
 ![Scores on the Touch Bar: a basket lights up the team's logo in gold with +2 above its score](docs/demo-animation.gif)
