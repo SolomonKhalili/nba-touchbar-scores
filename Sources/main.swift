@@ -253,8 +253,10 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
     private let badge = NSButton()
     var onBadgeTap: (() -> Void)?
     private static let itemId = NSUserInterfaceItemIdentifier("game")
-    /// Room for the game boxes: the 560-wide bar minus the ✕ key (56) and the gap after it (8).
-    static let gamesRoom: CGFloat = 560 - 56 - 8
+    /// How wide our part of the Touch Bar is: everything up to the Control Strip on the right.
+    static let barWidth: CGFloat = 680
+    /// Room for the game boxes: the bar minus the ✕ key (56) and the gap after it (8).
+    static let gamesRoom: CGFloat = barWidth - 56 - 8
     static let spacing: CGFloat = 6
     /// When there are more games than fit, every box gets this same width, chosen so a whole
     /// number of boxes fills the row exactly: no box cut off at the end and no empty space.
@@ -441,8 +443,8 @@ final class GameItemView: NSScrubberItemView {
     private static let scoreFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold)
     private static let statusFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
     private static let timeFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-    private static let pad: CGFloat = 3, logo: CGFloat = 26, gap: CGFloat = 2, dash: CGFloat = 16
-    private static let dotRoom: CGFloat = 9
+    private static let pad: CGFloat = 3, logo: CGFloat = 24, gap: CGFloat = 2, dash: CGFloat = 14
+    private static let dotRoom: CGFloat = 8
 
     private static func width(_ s: String, _ f: NSFont) -> CGFloat {
         NSAttributedString(string: s, attributes: [.font: f]).size().width
@@ -544,7 +546,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         scoresView = ScoresView(scores: scores)
-        scoresView.widthAnchor.constraint(equalToConstant: 560).isActive = true   // fits the 13" Touch Bar
+        scoresView.widthAnchor.constraint(equalToConstant: ScoresView.barWidth).isActive = true   // up to the Control Strip
         scoresView.onBadgeTap = { [weak self] in self?.showHome() }
         scores.onChange = { [weak self] in self?.scoresView.reload() }
 
@@ -556,7 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         stage.translatesAutoresizingMaskIntoConstraints = false
         for v in [logoButton!, scoresView!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; stage.addSubview(v) }
         NSLayoutConstraint.activate([
-            stage.widthAnchor.constraint(equalToConstant: 560), stage.heightAnchor.constraint(equalToConstant: 30),
+            stage.widthAnchor.constraint(equalToConstant: ScoresView.barWidth), stage.heightAnchor.constraint(equalToConstant: 30),
             logoButton.leadingAnchor.constraint(equalTo: stage.leadingAnchor), logoButton.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
             scoresView.leadingAnchor.constraint(equalTo: stage.leadingAnchor), scoresView.topAnchor.constraint(equalTo: stage.topAnchor),
             scoresView.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
