@@ -139,12 +139,8 @@ final class NBAScores {
         guard maxX >= minX, maxY >= minY,
               let cg = rep.cgImage?.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
         else { return NSImage(data: data) }
-        // Back onto a square, centered, so it isn't stretched when drawn in the logo's square spot.
-        let cw = CGFloat(cg.width), ch = CGFloat(cg.height), side = max(cw, ch)
-        return NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
-            NSGraphicsContext.current?.cgContext.draw(cg, in: CGRect(x: (side - cw) / 2, y: (side - ch) / 2, width: cw, height: ch))
-            return true
-        }
+        // Kept at its own shape: a wide logo (like the Pelicans') can then use extra width when a box has room.
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
     private static func parse(_ data: Data) -> [NBAGame]? {
@@ -399,9 +395,13 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
     static func boxWidth(for games: [NBAGame]) -> CGFloat {
         let widest = games.map { ceil(GameItemView.width(of: $0)) }.max() ?? 0
         let natural = games.reduce(0) { $0 + ceil(GameItemView.width(of: $1)) } + spacing * CGFloat(max(games.count - 1, 0))
-        guard widest > 0, natural > gamesRoom else { return 0 }   // everything fits: keep each box's own size
-        let perRow = max(1, Int((gamesRoom + spacing) / (widest + spacing)))
-        return floor((gamesRoom - spacing * CGFloat(perRow - 1)) / CGFloat(perRow))
+        guard widest > 0 else { return 0 }
+        let perRow = natural > gamesRoom
+            ? max(1, Int((gamesRoom + spacing) / (widest + spacing)))
+            : games.count   // everything fits: spread today's games across the bar
+        let fill = floor((gamesRoom - spacing * CGFloat(perRow - 1)) / CGFloat(perRow))
+        // On a light night (1 or 2 games) don't blow the boxes up to giant sizes.
+        return natural > gamesRoom ? fill : min(fill, ceil(widest * 1.35))
     }
 
     /// After a swipe, line the row up on a whole box and trim the end, so no box is left cut off.
@@ -458,6 +458,20 @@ final class GameItemView: NSScrubberItemView {
         return ceil(middle) + 2 * (pad + logo + gap)
     }
 
+    /// Where a logo goes: as big as fits in `slot` wide by `logo` tall, keeping its shape, vertically
+    /// centered, starting at `x` (or ending at `x` for the home logo on the right).
+    private static func fit(_ img: NSImage?, slot: CGFloat, x: CGFloat, right: Bool, in b: NSRect) -> NSRect {
+        var w = logo, h = logo
+        if let img, img.size.width > 0, img.size.height > 0 {
+            let k = min(slot / img.size.width, logo / img.size.height)
+            w = img.size.width * k; h = img.size.height * k
+        }
+        // Square logos stay centered in the usual square spot; only wider ones reach further in.
+        let spot = max(w, logo)
+        let left = right ? x - spot : x
+        return NSRect(x: left + (spot - w) / 2, y: (b.height - h) / 2, width: w, height: h)
+    }
+
     static let gold = NSColor(srgbRed: 1, green: 0.8, blue: 0.25, alpha: 1)
     static let liveOrange = NSColor(srgbRed: 1, green: 0.62, blue: 0.2, alpha: 1)
     static let liveRed = NSColor(srgbRed: 1, green: 0.27, blue: 0.23, alpha: 1)
@@ -479,17 +493,20 @@ final class GameItemView: NSScrubberItemView {
         box.fill()
 
         // Logos: away on the left, home on the right. The team that just scored glows gold.
-        let ly = (bounds.height - Self.logo) / 2
-        let awayR = NSRect(x: Self.pad, y: ly, width: Self.logo, height: Self.logo)
-        let homeR = NSRect(x: bounds.maxX - Self.pad - Self.logo, y: ly, width: Self.logo, height: Self.logo)
+        // A wide logo may spread into spare room when the box is wider than it needs to be.
+        let spare = max(0, (bounds.width - Self.width(of: g)) / 2)
+        let slot = min(Self.logo * 1.35, Self.logo + spare)
+        let awayImg = NBAScores.logos[g.awayLogo], homeImg = NBAScores.logos[g.homeLogo]
+        let awayR = Self.fit(awayImg, slot: slot, x: Self.pad, right: false, in: bounds)
+        let homeR = Self.fit(homeImg, slot: slot, x: bounds.maxX - Self.pad, right: true, in: bounds)
         if let flash, glow > 0 {
             let r = (flash.home ? homeR : awayR).insetBy(dx: -1.5, dy: -1.5)
             let ring = NSBezierPath(ovalIn: r)
             Self.gold.withAlphaComponent(0.28 * glow).setFill(); ring.fill()
             Self.gold.withAlphaComponent(glow).setStroke(); ring.lineWidth = 1.5; ring.stroke()
         }
-        NBAScores.logos[g.awayLogo]?.draw(in: awayR)
-        NBAScores.logos[g.homeLogo]?.draw(in: homeR)
+        awayImg?.draw(in: awayR)
+        homeImg?.draw(in: homeR)
 
         let mid = bounds.midX
         if g.state == "pre" {
