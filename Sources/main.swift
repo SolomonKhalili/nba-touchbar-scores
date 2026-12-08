@@ -333,6 +333,7 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         scrubber.dataSource = self
         scrubber.delegate = self
         scrubber.mode = .free
+        scrubber.itemAlignment = .leading   // a swipe comes to rest with a box lined up on the left edge
         scrubber.showsAdditionalContentIndicators = false   // its edge fade dimmed the logos at both ends; the logo key shows the game count instead
         let layout = NSScrubberFlowLayout()
         layout.itemSpacing = Self.spacing
@@ -467,64 +468,17 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
             let extra = (gamesRoom - used(0..<n.count)) / CGFloat(n.count)
             return (n.map { floor(min($0 + extra, $0 * 1.35)) }, [0])
         }
-        // Too many: the fewest pages of whole boxes, games spread as evenly as possible across them.
-        var pageCount = 2
-        while true {
-            var groups: [Range<Int>] = [], start = 0
-            for p in 0..<pageCount {
-                let size = (n.count - start + (pageCount - p) - 1) / (pageCount - p)
-                groups.append(start..<min(n.count, start + size)); start += size
-            }
-            if pageCount >= n.count || groups.allSatisfy({ !$0.isEmpty && used($0) <= gamesRoom }) {
-                var w = n
-                for g in groups where !g.isEmpty {
-                    let extra = max(0, gamesRoom - used(g)) / CGFloat(g.count)
-                    for i in g { w[i] = n[i] + extra }
-                }
-                return (w, groups.filter { !$0.isEmpty }.map(\.lowerBound))
-            }
-            pageCount += 1
-        }
+        // Too many: every box the same width, sized so a whole number of boxes fills the bar exactly.
+        // Then wherever a swipe comes to rest (the Touch Bar lines up on a box edge by itself),
+        // the bar shows only whole boxes.
+        let widest = n.max() ?? 0
+        let perPage = max(1, Int((gamesRoom + spacing) / (widest + spacing)))
+        let w = (gamesRoom - spacing * CGFloat(perPage - 1)) / CGFloat(perPage)
+        return (Array(repeating: w, count: n.count), [0])
     }
 
     /// After a swipe, line the row up on a whole box and trim the end, so no box is left cut off.
-    func didFinishInteracting(with scrubber: NSScrubber) { snapToPage() }
-    func didCancelInteracting(with scrubber: NSScrubber) { snapToPage() }
 
-    /// After a swipe, slide to the nearest page, so the row always shows whole boxes edge to edge.
-    private func snapToPage() {
-        guard !widths.isEmpty else { return }
-        var starts: [CGFloat] = [], x: CGFloat = 0
-        for w in widths { starts.append(x); x += w + Self.spacing }
-        // How far the row is scrolled: where a visible box should be, minus where it is on screen.
-        guard let i = (0..<widths.count).first(where: { i in
-                  guard let v = scrubber.itemViewForItem(at: i) else { return false }
-                  return !v.isHidden && v.superview != nil }),
-              let v = scrubber.itemViewForItem(at: i), let sv = v.superview else { return }
-        let offset = starts[i] - scrubber.convert(v.frame, from: sv).minX
-        let page = pageStarts.min { abs(starts[$0] - offset) < abs(starts[$1] - offset) } ?? 0
-        guard abs(starts[page] - offset) > 0.5 else { return }   // already lined up
-        // Glide to the page by animating only the scroll position (animating the boxes themselves made
-        // recycled boxes slide in from old spots). Falls back to a plain jump if the scroll view isn't found.
-        if let clip = Self.scrollView(in: scrubber)?.contentView {
-            let target = NSPoint(x: starts[page], y: clip.bounds.origin.y)
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.28
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                clip.animator().setBoundsOrigin(target)
-            }
-        } else {
-            scrubber.scrollItem(at: page, to: .leading)
-        }
-    }
-
-    private static func scrollView(in v: NSView) -> NSScrollView? {
-        for sub in v.subviews {
-            if let s = sub as? NSScrollView { return s }
-            if let s = scrollView(in: sub) { return s }
-        }
-        return nil
-    }
 
     func numberOfItems(for scrubber: NSScrubber) -> Int { scores.games.count }
 
@@ -590,7 +544,7 @@ final class GameItemView: NSScrubberItemView {
         let ink = max(NBAScores.ink[link] ?? 0.75, 0.35)
         let target = logo * logo * 0.8                       // how much logo should show, in square points
         var h = (target / ink / aspect).squareRoot(), w = h * aspect
-        let k = min(1, 28 / h, 44 / w)                        // never taller than 28 (the bar is 30) or wider than 44
+        let k = min(1, 28 / h, 36 / w)                        // never taller than 28 (the bar is 30) or wider than 36
         h *= k; w *= k
         return NSSize(width: w, height: h)
     }
