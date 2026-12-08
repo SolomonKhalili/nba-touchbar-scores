@@ -116,12 +116,34 @@ final class NBAScores {
             guard let url = URL(string: link) else { continue }
             logosLoading.insert(link)
             URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-                let img = data.flatMap(NSImage.init(data:))
+                let img = data.flatMap(Self.trimmed)
                 DispatchQueue.main.async {
                     self?.logosLoading.remove(link)
                     if let img { Self.logos[link] = img; self?.onChange?() }
                 }
             }.resume()
+        }
+    }
+
+    /// Cuts away the see-through border around a logo so every team's logo comes out the same size.
+    /// ESPN's pictures have different amounts of empty space around them (the Pelicans' a lot).
+    static func trimmed(_ data: Data) -> NSImage? {
+        guard let rep = NSBitmapImageRep(data: data) else { return NSImage(data: data) }
+        let w = rep.pixelsWide, h = rep.pixelsHigh
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            for x in 0..<w where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 1) > 0.05 {
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= minX, maxY >= minY,
+              let cg = rep.cgImage?.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
+        else { return NSImage(data: data) }
+        // Back onto a square, centered, so it isn't stretched when drawn in the logo's square spot.
+        let cw = CGFloat(cg.width), ch = CGFloat(cg.height), side = max(cw, ch)
+        return NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
+            NSGraphicsContext.current?.cgContext.draw(cg, in: CGRect(x: (side - cw) / 2, y: (side - ch) / 2, width: cw, height: ch))
+            return true
         }
     }
 
