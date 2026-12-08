@@ -63,7 +63,7 @@ final class NBAScores {
     /// runs past midnight doesn't disappear while it's still being played.
     func refresh() {
         if let n = Self.mockCount {
-            if games.isEmpty { games = Self.mockGames(n); loadLogos(games); message = n == 0 ? "No NBA games today" : ""; onChange?() }
+            if games.isEmpty { games = Self.ordered(Self.mockGames(n)); loadLogos(games); message = n == 0 ? "No NBA games today" : ""; onChange?() }
             return
         }
         guard !loading else { return }
@@ -74,7 +74,7 @@ final class NBAScores {
         // Always ask ESPN, never a saved copy.
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
-            let parsed = data.flatMap(Self.parse)
+            let parsed = data.flatMap(Self.parse).map(Self.ordered)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.loading = false
@@ -89,6 +89,15 @@ final class NBAScores {
                 self.onChange?()
             }
         }.resume()
+    }
+
+    /// Live games first (left), then games still to come, then finished games (right).
+    /// Within each group the order stays as ESPN gives it (by tip-off time).
+    static func ordered(_ games: [NBAGame]) -> [NBAGame] {
+        let rank = ["in": 0, "pre": 1, "post": 2]
+        return games.enumerated().sorted {
+            (rank[$0.element.state] ?? 1, $0.offset) < (rank[$1.element.state] ?? 1, $1.offset)
+        }.map(\.element)
     }
 
     /// Test mode: `--mock N` shows N made-up games instead of ESPN's (see mock.sh).
