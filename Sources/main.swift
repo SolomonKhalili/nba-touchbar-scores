@@ -231,6 +231,13 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
     private let badge = NSButton()
     var onBadgeTap: (() -> Void)?
     private static let itemId = NSUserInterfaceItemIdentifier("game")
+    /// Room for the game boxes: the 560-wide bar minus the ✕ key (56) and the gap after it (8).
+    static let gamesRoom: CGFloat = 560 - 56 - 8
+    static let spacing: CGFloat = 6
+    /// The row is only as wide as the whole boxes that fit, so the last one is never cut in half.
+    private var scrubberWidth: NSLayoutConstraint!
+    /// The game at the left end of the row right now.
+    private var firstShown = 0
 
     init(scores: NBAScores) {
         self.scores = scores
@@ -241,7 +248,7 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         scrubber.mode = .free
         scrubber.showsAdditionalContentIndicators = true
         let layout = NSScrubberFlowLayout()
-        layout.itemSpacing = 6
+        layout.itemSpacing = Self.spacing
         scrubber.scrubberLayout = layout
         scrubber.register(GameItemView.self, forItemIdentifier: Self.itemId)
         addSubview(scrubber)
@@ -257,11 +264,13 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         label.font = .systemFont(ofSize: 14, weight: .semibold)
         label.textColor = .white
         addSubview(label)
+        scrubberWidth = scrubber.widthAnchor.constraint(equalToConstant: Self.gamesRoom)
         NSLayoutConstraint.activate([
             badge.leadingAnchor.constraint(equalTo: leadingAnchor),
             badge.centerYAnchor.constraint(equalTo: centerYAnchor),
             scrubber.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 8),
-            scrubber.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrubberWidth,
+            scrubber.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
             scrubber.topAnchor.constraint(equalTo: topAnchor),
             scrubber.bottomAnchor.constraint(equalTo: bottomAnchor),
             label.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 10),
@@ -350,6 +359,8 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         let ids = scores.games.map(\.id)
         guard ids == shownIds else {
             shownIds = ids
+            firstShown = 0
+            scrubberWidth.constant = fittedWidth(from: 0)
             scrubber.reloadData()
             return
         }
@@ -358,6 +369,41 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
             (scrubber.itemViewForItem(at: i) as? GameItemView)?.game = g
         }
         scrubber.scrubberLayout.invalidateLayout()   // a box can get wider when a score gains a digit
+        scrubberWidth.constant = fittedWidth(from: min(firstShown, max(scores.games.count - 1, 0)))
+    }
+
+    /// How wide the row should be to show only whole boxes, starting from game `start`.
+    /// A box that would hang off the end of the bar is left for a swipe instead of being cut off.
+    private func fittedWidth(from start: Int) -> CGFloat {
+        let games = scores.games
+        var used: CGFloat = 0
+        for i in start..<max(start, games.count) {
+            let w = ceil(GameItemView.width(of: games[i])) + (i > start ? Self.spacing : 0)
+            if used + w > Self.gamesRoom { break }
+            used += w
+        }
+        return used > 0 ? used : Self.gamesRoom
+    }
+
+    /// After a swipe, line the row up on a whole box and trim the end, so no box is left cut off.
+    func didFinishInteracting(with scrubber: NSScrubber) { snapToWholeBoxes() }
+    func didCancelInteracting(with scrubber: NSScrubber) { snapToWholeBoxes() }
+
+    private func snapToWholeBoxes() {
+        guard !scores.games.isEmpty else { return }
+        // The first box that's at least half on screen becomes the first one shown.
+        let first = (0..<scores.games.count).first { i in
+            guard let v = scrubber.itemViewForItem(at: i), !v.isHidden, let sv = v.superview else { return false }
+            return scrubber.convert(v.frame, from: sv).midX >= 0
+        } ?? 0
+        firstShown = first
+        scrubberWidth.constant = fittedWidth(from: first)
+        layoutSubtreeIfNeeded()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.2
+            ctx.allowsImplicitAnimation = true
+            self.scrubber.scrollItem(at: first, to: .leading)
+        }
     }
 
     func numberOfItems(for scrubber: NSScrubber) -> Int { scores.games.count }
