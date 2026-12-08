@@ -333,7 +333,7 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         scrubber.dataSource = self
         scrubber.delegate = self
         scrubber.mode = .free
-        scrubber.itemAlignment = .leading   // a swipe comes to rest with a box lined up on the left edge
+        scrubber.itemAlignment = .none   // free, smooth swiping: it stops where your finger leaves it, no snapping
         scrubber.showsAdditionalContentIndicators = false   // its edge fade dimmed the logos at both ends; the logo key shows the game count instead
         let layout = NSScrubberFlowLayout()
         layout.itemSpacing = Self.spacing
