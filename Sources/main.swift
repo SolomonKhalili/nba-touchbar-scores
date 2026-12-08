@@ -176,6 +176,15 @@ final class NBAScores {
         else { return NSImage(data: data).map { ($0, 0.75) } }
         let ink = CGFloat(filled) / CGFloat((maxX - minX + 1) * (maxY - minY + 1))
         // Kept at its own shape: a wide logo (like the Pelicans') can then use extra width when a box has room.
+        // Shrink once to about what the Touch Bar shows (2x for its sharp screen), so drawing stays cheap.
+        let scale = min(1, 96 / CGFloat(max(cg.width, cg.height)))
+        let pw = max(1, Int(CGFloat(cg.width) * scale)), ph = max(1, Int(CGFloat(cg.height) * scale))
+        if scale < 1, let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            ctx.interpolationQuality = .high
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: pw, height: ph))
+            if let small = ctx.makeImage() { return (NSImage(cgImage: small, size: NSSize(width: pw, height: ph)), ink) }
+        }
         return (NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)), ink)
     }
 
@@ -472,11 +481,10 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
               let v = scrubber.itemViewForItem(at: i), let sv = v.superview else { return }
         let offset = starts[i] - scrubber.convert(v.frame, from: sv).minX
         let page = pageStarts.min { abs(starts[$0] - offset) < abs(starts[$1] - offset) } ?? 0
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.2
-            ctx.allowsImplicitAnimation = true
-            self.scrubber.scrollItem(at: page, to: .leading)
-        }
+        guard abs(starts[page] - offset) > 0.5 else { return }   // already lined up
+        // No animation wrapper here: an implicit animation made recycled boxes slide in from old spots,
+        // which looked like games blurring in and out while scrolling.
+        scrubber.scrollItem(at: page, to: .leading)
     }
 
     func numberOfItems(for scrubber: NSScrubber) -> Int { scores.games.count }
