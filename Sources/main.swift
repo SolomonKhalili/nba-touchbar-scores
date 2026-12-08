@@ -290,10 +290,11 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
     /// Room for the game boxes: the bar minus the ✕ key (56) and the gap after it (8).
     static let gamesRoom: CGFloat = barWidth - 56 - 8
     static let spacing: CGFloat = 6
-    /// When there are more games than fit, every box gets this same width, chosen so a whole
-    /// number of boxes fills the row exactly: no box cut off at the end and no empty space.
-    /// 0 when all of today's games fit as they are.
-    private var boxWidth: CGFloat = 0
+    /// Each box's width. When there are more games than fit, the games are split into pages of
+    /// whole boxes and each page is stretched to fill the row exactly, so nothing is ever cut off.
+    private var widths: [CGFloat] = []
+    /// The first game of each page; a swipe always comes to rest on one of these.
+    private var pageStarts: [Int] = [0]
 
     init(scores: NBAScores) {
         self.scores = scores
@@ -302,7 +303,7 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         scrubber.dataSource = self
         scrubber.delegate = self
         scrubber.mode = .free
-        scrubber.showsAdditionalContentIndicators = true
+        scrubber.showsAdditionalContentIndicators = false   // its edge fade dimmed the logos at both ends; the logo key shows the game count instead
         let layout = NSScrubberFlowLayout()
         layout.itemSpacing = Self.spacing
         scrubber.scrubberLayout = layout
@@ -413,7 +414,7 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         let ids = scores.games.map(\.id)
         guard ids == shownIds else {
             shownIds = ids
-            boxWidth = Self.boxWidth(for: scores.games)
+            (widths, pageStarts) = Self.layout(for: scores.games)
             scrubber.reloadData()
             return
         }
@@ -422,39 +423,59 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
             (scrubber.itemViewForItem(at: i) as? GameItemView)?.game = g
         }
         scrubber.scrubberLayout.invalidateLayout()   // a box can get wider when a score gains a digit
-        let w = Self.boxWidth(for: scores.games)
-        if w != boxWidth { boxWidth = w; scrubber.scrubberLayout.invalidateLayout() }
+        let l = Self.layout(for: scores.games)
+        if l.widths != widths || l.pages != pageStarts { (widths, pageStarts) = l; scrubber.scrubberLayout.invalidateLayout() }
     }
 
-    /// As many boxes as fit side by side (each at least as wide as the widest game needs),
-    /// then stretched evenly so together they fill the row edge to edge.
-    static func boxWidth(for games: [NBAGame]) -> CGFloat {
-        let widest = games.map { ceil(GameItemView.width(of: $0)) }.max() ?? 0
-        let natural = games.reduce(0) { $0 + ceil(GameItemView.width(of: $1)) } + spacing * CGFloat(max(games.count - 1, 0))
-        guard widest > 0 else { return 0 }
-        let perRow = natural > gamesRoom
-            ? max(1, Int((gamesRoom + spacing) / (widest + spacing)))
-            : games.count   // everything fits: spread today's games across the bar
-        let fill = floor((gamesRoom - spacing * CGFloat(perRow - 1)) / CGFloat(perRow))
-        // On a light night (1 or 2 games) don't blow the boxes up to giant sizes.
-        return natural > gamesRoom ? fill : min(fill, ceil(widest * 1.35))
+    static func layout(for games: [NBAGame]) -> (widths: [CGFloat], pages: [Int]) {
+        let n = games.map { ceil(GameItemView.width(of: $0)) }
+        guard !n.isEmpty else { return ([], [0]) }
+        func used(_ r: Range<Int>) -> CGFloat { n[r].reduce(0, +) + spacing * CGFloat(r.count - 1) }
+        // Everything fits: spread the boxes out a little, but never more than 1.35x (1 game stays normal-looking).
+        if used(0..<n.count) <= gamesRoom {
+            let extra = (gamesRoom - used(0..<n.count)) / CGFloat(n.count)
+            return (n.map { floor(min($0 + extra, $0 * 1.35)) }, [0])
+        }
+        // Too many: the fewest pages of whole boxes, games spread as evenly as possible across them.
+        var pageCount = 2
+        while true {
+            var groups: [Range<Int>] = [], start = 0
+            for p in 0..<pageCount {
+                let size = (n.count - start + (pageCount - p) - 1) / (pageCount - p)
+                groups.append(start..<min(n.count, start + size)); start += size
+            }
+            if pageCount >= n.count || groups.allSatisfy({ !$0.isEmpty && used($0) <= gamesRoom }) {
+                var w = n
+                for g in groups where !g.isEmpty {
+                    let extra = max(0, gamesRoom - used(g)) / CGFloat(g.count)
+                    for i in g { w[i] = n[i] + extra }
+                }
+                return (w, groups.filter { !$0.isEmpty }.map(\.lowerBound))
+            }
+            pageCount += 1
+        }
     }
 
     /// After a swipe, line the row up on a whole box and trim the end, so no box is left cut off.
-    func didFinishInteracting(with scrubber: NSScrubber) { snapToWholeBoxes() }
-    func didCancelInteracting(with scrubber: NSScrubber) { snapToWholeBoxes() }
+    func didFinishInteracting(with scrubber: NSScrubber) { snapToPage() }
+    func didCancelInteracting(with scrubber: NSScrubber) { snapToPage() }
 
-    private func snapToWholeBoxes() {
-        guard !scores.games.isEmpty else { return }
-        // The first box that's at least half on screen becomes the first one shown.
-        let first = (0..<scores.games.count).first { i in
-            guard let v = scrubber.itemViewForItem(at: i), !v.isHidden, let sv = v.superview else { return false }
-            return scrubber.convert(v.frame, from: sv).midX >= 0
-        } ?? 0
+    /// After a swipe, slide to the nearest page, so the row always shows whole boxes edge to edge.
+    private func snapToPage() {
+        guard !widths.isEmpty else { return }
+        var starts: [CGFloat] = [], x: CGFloat = 0
+        for w in widths { starts.append(x); x += w + Self.spacing }
+        // How far the row is scrolled: where a visible box should be, minus where it is on screen.
+        guard let i = (0..<widths.count).first(where: { i in
+                  guard let v = scrubber.itemViewForItem(at: i) else { return false }
+                  return !v.isHidden && v.superview != nil }),
+              let v = scrubber.itemViewForItem(at: i), let sv = v.superview else { return }
+        let offset = starts[i] - scrubber.convert(v.frame, from: sv).minX
+        let page = pageStarts.min { abs(starts[$0] - offset) < abs(starts[$1] - offset) } ?? 0
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.2
             ctx.allowsImplicitAnimation = true
-            self.scrubber.scrollItem(at: first, to: .leading)
+            self.scrubber.scrollItem(at: page, to: .leading)
         }
     }
 
@@ -467,7 +488,7 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
     }
 
     func scrubber(_ scrubber: NSScrubber, layout: NSScrubberFlowLayout, sizeForItemAt index: Int) -> NSSize {
-        NSSize(width: boxWidth > 0 ? boxWidth : ceil(GameItemView.width(of: scores.games[index])), height: 30)
+        NSSize(width: index < widths.count ? widths[index] : ceil(GameItemView.width(of: scores.games[index])), height: 30)
     }
 }
 
