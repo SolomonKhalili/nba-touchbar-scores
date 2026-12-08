@@ -51,6 +51,7 @@ struct NBAGame {
     let awayLogo: String, homeLogo: String   // picture links from ESPN
     let state: String        // "pre", "in" or "post"
     let status: String       // "10:00 PM", "6:45 - 2nd", "Final"
+    var start: Date? = nil   // tip-off time
 }
 
 final class NBAScores {
@@ -91,12 +92,16 @@ final class NBAScores {
         }.resume()
     }
 
-    /// Live games first (left), then games still to come, then finished games (right).
-    /// Within each group the order stays as ESPN gives it (by tip-off time).
+    /// Live games first (left), then games still to come from soonest to latest tip-off,
+    /// then finished games (right). Ties keep ESPN's order.
     static func ordered(_ games: [NBAGame]) -> [NBAGame] {
         let rank = ["in": 0, "pre": 1, "post": 2]
-        return games.enumerated().sorted {
-            (rank[$0.element.state] ?? 1, $0.offset) < (rank[$1.element.state] ?? 1, $1.offset)
+        return games.enumerated().sorted { x, y in
+            let a = x.element, b = y.element
+            let ra = rank[a.state] ?? 1, rb = rank[b.state] ?? 1
+            if ra != rb { return ra < rb }
+            if ra == 1, let ta = a.start, let tb = b.start, ta != tb { return ta < tb }
+            return x.offset < y.offset
         }.map(\.element)
     }
 
@@ -122,8 +127,14 @@ final class NBAScores {
         let logo = { (code: String) in "https://a.espncdn.com/i/teamlogos/nba/500/\(code).png" }
         return (0..<max(0, min(n, teams.count))).map { i in
             let t = teams[i], l = looks[i % looks.count]
+            // Upcoming test games get a real tip-off time today, so they sort like real ones.
+            let f = DateFormatter(); f.dateFormat = "h:mm a"; f.locale = Locale(identifier: "en_US_POSIX")
+            let tip = l.0 == "pre" ? f.date(from: l.1).map { t -> Date in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: t)
+                return Calendar.current.date(bySettingHour: c.hour ?? 0, minute: c.minute ?? 0, second: 0, of: Date()) ?? Date()
+            } : nil
             return NBAGame(id: "mock\(i)", away: t.0, home: t.2, awayScore: l.2, homeScore: l.3,
-                           awayLogo: logo(t.1), homeLogo: logo(t.3), state: l.0, status: l.1)
+                           awayLogo: logo(t.1), homeLogo: logo(t.3), state: l.0, status: l.1, start: tip)
         }
     }
 
@@ -218,10 +229,11 @@ final class NBAScores {
             let (a, aS, aL) = side("away"), (h, hS, hL) = side("home")
             let state = type["state"] as? String ?? "pre"
             var status = type["shortDetail"] as? String ?? ""
-            if state == "pre", let d = e["date"] as? String, let t = isoNoSec.date(from: d) ?? iso.date(from: d) {
+            let tip = (e["date"] as? String).flatMap { isoNoSec.date(from: $0) ?? iso.date(from: $0) }
+            if state == "pre", let t = tip {
                 status = clock.string(from: t)   // tip-off in your own time zone
             }
-            return NBAGame(id: e["id"] as? String ?? "\(a)@\(h)", away: a, home: h, awayScore: aS, homeScore: hS, awayLogo: aL, homeLogo: hL, state: state, status: status)
+            return NBAGame(id: e["id"] as? String ?? "\(a)@\(h)", away: a, home: h, awayScore: aS, homeScore: hS, awayLogo: aL, homeLogo: hL, state: state, status: status, start: tip)
         }
     }
 }
