@@ -4,16 +4,17 @@ Tonight's NBA games, live on your MacBook Pro's Touch Bar.
 
 Made by [Solomon Khalili](https://github.com/SolomonKhalili) · [Website](https://solomonkhalili.github.io/nba-touchbar-scores/)
 
-An NBA logo sits on the left of your Touch Bar. Tap it to see all of today's games. Each one shows both team logos and the score, along with the quarter and time left. Games that haven't started show their tip-off time instead. Tap the ✕ key to close the scores.
+An NBA logo sits on the left of your Touch Bar, with how many games are live right now and how many are on today. Tap it to see all of today's games. Each one shows both team logos and the score, along with the quarter and time left. Games that haven't started show their tip-off time instead. Tap the ✕ key to close the scores.
 
 ![Scores on the Touch Bar: a basket lights up the team's logo in gold with +2 above its score](docs/demo-animation.gif)
 
 ## What it does
 
-- **Every game today.** Each game gets a compact scoreboard box: the two team logos (away on the left, home on the right), the clock on top and the score underneath.
+- **Every game today.** Each game gets a compact scoreboard box: the two team logos (away on the left, home on the right), the clock on top and the score underneath. Every team's logo comes out the same size, whatever its shape.
+- **Live games first.** Live games are on the left, then games still to come (soonest tip-off first), then finished games on the right.
 - **Live games breathe.** A red dot pulses next to the clock while a game is being played.
 - **Baskets light up.** When a team scores, a gold circle lights up around its logo, its score turns gold and the points (`+1`, `+2` or `+3`) appear above it for a couple of seconds.
-- **Busy nights scroll.** When there are more games than fit, swipe left and right on the Touch Bar. Score updates never move the row, so you stay on the game you scrolled to.
+- **Busy nights scroll.** The scores open showing only whole games, filling the bar up to the Control Strip. When there are more games than fit, swipe left and right on the Touch Bar. Score updates never move the row, so you stay on the game you scrolled to.
 - **Starts by itself.** It opens when you log in to your Mac, so you never have to start it.
 - **Live scores.** Scores update within seconds while games are on.
 
