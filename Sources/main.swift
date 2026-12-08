@@ -62,6 +62,10 @@ final class NBAScores {
     /// "Today" = your Mac's date, but until 6 AM it stays on last night's games, so a game that
     /// runs past midnight doesn't disappear while it's still being played.
     func refresh() {
+        if let n = Self.mockCount {
+            if games.isEmpty { games = Self.mockGames(n); loadLogos(games); message = n == 0 ? "No NBA games today" : ""; onChange?() }
+            return
+        }
         guard !loading else { return }
         loading = true
         let day = DateFormatter()
@@ -85,6 +89,33 @@ final class NBAScores {
                 self.onChange?()
             }
         }.resume()
+    }
+
+    /// Test mode: `--mock N` shows N made-up games instead of ESPN's (see mock.sh).
+    static let mockCount: Int? = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--mock"), i + 1 < args.count else { return nil }
+        return Int(args[i + 1])
+    }()
+
+    /// Made-up games covering the tricky cases: the Pelicans' wide logo, three-digit scores,
+    /// overtime, not started yet and final.
+    static func mockGames(_ n: Int) -> [NBAGame] {
+        let teams = [("GS", "gs", "NO", "no"), ("MIA", "mia", "IND", "ind"), ("CHA", "cha", "TOR", "tor"),
+                     ("BKN", "bkn", "CHI", "chi"), ("LAL", "lal", "BOS", "bos"), ("NY", "ny", "PHI", "phi"),
+                     ("DEN", "den", "PHX", "phx"), ("DAL", "dal", "SA", "sa"), ("MIL", "mil", "CLE", "cle"),
+                     ("OKC", "okc", "UTAH", "utah"), ("MEM", "mem", "WSH", "wsh"), ("SAC", "sac", "POR", "por"),
+                     ("HOU", "hou", "MIN", "min"), ("ATL", "atl", "DET", "det"), ("LAC", "lac", "ORL", "orl")]
+        let looks: [(String, String, String, String)] = [   // state, status, away score, home score
+            ("in", "6:51 - 1st", "9", "9"), ("in", "10:48 - 3rd", "72", "76"), ("pre", "10:30 PM", "", ""),
+            ("in", "2:31 - OT", "118", "121"), ("post", "Final", "112", "108"), ("in", "Halftime", "55", "61"),
+            ("pre", "7:00 PM", "", ""), ("post", "Final/OT", "130", "127")]
+        let logo = { (code: String) in "https://a.espncdn.com/i/teamlogos/nba/500/\(code).png" }
+        return (0..<max(0, min(n, teams.count))).map { i in
+            let t = teams[i], l = looks[i % looks.count]
+            return NBAGame(id: "mock\(i)", away: t.0, home: t.2, awayScore: l.2, homeScore: l.3,
+                           awayLogo: logo(t.1), homeLogo: logo(t.3), state: l.0, status: l.1)
+        }
     }
 
     /// A team just scored: which side, how many points, and when (drives the gold flash).
