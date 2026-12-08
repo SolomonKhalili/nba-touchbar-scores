@@ -234,10 +234,10 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
     /// Room for the game boxes: the 560-wide bar minus the ✕ key (56) and the gap after it (8).
     static let gamesRoom: CGFloat = 560 - 56 - 8
     static let spacing: CGFloat = 6
-    /// The row is only as wide as the whole boxes that fit, so the last one is never cut in half.
-    private var scrubberWidth: NSLayoutConstraint!
-    /// The game at the left end of the row right now.
-    private var firstShown = 0
+    /// When there are more games than fit, every box gets this same width, chosen so a whole
+    /// number of boxes fills the row exactly: no box cut off at the end and no empty space.
+    /// 0 when all of today's games fit as they are.
+    private var boxWidth: CGFloat = 0
 
     init(scores: NBAScores) {
         self.scores = scores
@@ -264,13 +264,11 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         label.font = .systemFont(ofSize: 14, weight: .semibold)
         label.textColor = .white
         addSubview(label)
-        scrubberWidth = scrubber.widthAnchor.constraint(equalToConstant: Self.gamesRoom)
         NSLayoutConstraint.activate([
             badge.leadingAnchor.constraint(equalTo: leadingAnchor),
             badge.centerYAnchor.constraint(equalTo: centerYAnchor),
             scrubber.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 8),
-            scrubberWidth,
-            scrubber.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            scrubber.widthAnchor.constraint(equalToConstant: Self.gamesRoom),
             scrubber.topAnchor.constraint(equalTo: topAnchor),
             scrubber.bottomAnchor.constraint(equalTo: bottomAnchor),
             label.leadingAnchor.constraint(equalTo: badge.trailingAnchor, constant: 10),
@@ -359,8 +357,7 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         let ids = scores.games.map(\.id)
         guard ids == shownIds else {
             shownIds = ids
-            firstShown = 0
-            scrubberWidth.constant = fittedWidth(from: 0)
+            boxWidth = Self.boxWidth(for: scores.games)
             scrubber.reloadData()
             return
         }
@@ -369,20 +366,18 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
             (scrubber.itemViewForItem(at: i) as? GameItemView)?.game = g
         }
         scrubber.scrubberLayout.invalidateLayout()   // a box can get wider when a score gains a digit
-        scrubberWidth.constant = fittedWidth(from: min(firstShown, max(scores.games.count - 1, 0)))
+        let w = Self.boxWidth(for: scores.games)
+        if w != boxWidth { boxWidth = w; scrubber.scrubberLayout.invalidateLayout() }
     }
 
-    /// How wide the row should be to show only whole boxes, starting from game `start`.
-    /// A box that would hang off the end of the bar is left for a swipe instead of being cut off.
-    private func fittedWidth(from start: Int) -> CGFloat {
-        let games = scores.games
-        var used: CGFloat = 0
-        for i in start..<max(start, games.count) {
-            let w = ceil(GameItemView.width(of: games[i])) + (i > start ? Self.spacing : 0)
-            if used + w > Self.gamesRoom { break }
-            used += w
-        }
-        return used > 0 ? used : Self.gamesRoom
+    /// As many boxes as fit side by side (each at least as wide as the widest game needs),
+    /// then stretched evenly so together they fill the row edge to edge.
+    static func boxWidth(for games: [NBAGame]) -> CGFloat {
+        let widest = games.map { ceil(GameItemView.width(of: $0)) }.max() ?? 0
+        let natural = games.reduce(0) { $0 + ceil(GameItemView.width(of: $1)) } + spacing * CGFloat(max(games.count - 1, 0))
+        guard widest > 0, natural > gamesRoom else { return 0 }   // everything fits: keep each box's own size
+        let perRow = max(1, Int((gamesRoom + spacing) / (widest + spacing)))
+        return floor((gamesRoom - spacing * CGFloat(perRow - 1)) / CGFloat(perRow))
     }
 
     /// After a swipe, line the row up on a whole box and trim the end, so no box is left cut off.
@@ -396,9 +391,6 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
             guard let v = scrubber.itemViewForItem(at: i), !v.isHidden, let sv = v.superview else { return false }
             return scrubber.convert(v.frame, from: sv).midX >= 0
         } ?? 0
-        firstShown = first
-        scrubberWidth.constant = fittedWidth(from: first)
-        layoutSubtreeIfNeeded()
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.2
             ctx.allowsImplicitAnimation = true
@@ -415,7 +407,7 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
     }
 
     func scrubber(_ scrubber: NSScrubber, layout: NSScrubberFlowLayout, sizeForItemAt index: Int) -> NSSize {
-        NSSize(width: ceil(GameItemView.width(of: scores.games[index])), height: 30)
+        NSSize(width: boxWidth > 0 ? boxWidth : ceil(GameItemView.width(of: scores.games[index])), height: 30)
     }
 }
 
@@ -427,7 +419,7 @@ final class GameItemView: NSScrubberItemView {
     private static let scoreFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold)
     private static let statusFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
     private static let timeFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-    private static let pad: CGFloat = 5, logo: CGFloat = 26, gap: CGFloat = 4, dash: CGFloat = 16
+    private static let pad: CGFloat = 3, logo: CGFloat = 26, gap: CGFloat = 2, dash: CGFloat = 16
     private static let dotRoom: CGFloat = 9
 
     private static func width(_ s: String, _ f: NSFont) -> CGFloat {
