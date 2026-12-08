@@ -603,7 +603,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     var timer: Timer?
     /// The league logo from ESPN, once it has loaded.
     var leagueLogo: NSImage?
-    static let keyWidth: CGFloat = 96
+    /// The logo key grows to fit its text ("12 games today" is wider than "4 games today").
+    var keyWidth: NSLayoutConstraint!
 
     func applicationDidFinishLaunching(_ n: Notification) {
         scoresView = ScoresView(scores: scores)
@@ -614,7 +615,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         logoButton = NSButton(image: Badge.image(height: 28), target: self, action: #selector(showScores))
         logoButton.isBordered = false
         logoButton.imageScaling = .scaleProportionallyDown
-        logoButton.widthAnchor.constraint(equalToConstant: Self.keyWidth).isActive = true
+        keyWidth = logoButton.widthAnchor.constraint(equalToConstant: 72)
+        keyWidth.isActive = true
 
         stage.translatesAutoresizingMaskIntoConstraints = false
         for v in [logoButton!, scoresView!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; stage.addSubview(v) }
@@ -694,8 +696,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
         // Top: how many games are live right now. Underneath: how many games there are today.
         let line1 = games.isEmpty ? "" : "\(live) live"
         let line2 = games.isEmpty ? "" : "\(games.count) \(games.count == 1 ? "game" : "games") today"
+        // Logo + gap take ~27 points (more for the stand-in badge before ESPN's logo loads), then the text, then a margin.
+        let textW = max(Self.textWidth(line1, Self.keyTop) + (live > 0 ? 8 : 0), Self.textWidth(line2, Self.keySmall))
+        let lead: CGFloat = leagueLogo != nil ? 27 : 6 + Badge.image(height: 22).size.width + 6
+        let w = line1.isEmpty ? 72 : ceil(lead + textW + 9)
+        keyWidth.constant = w
         logoButton.image = Self.key(with: leagueLogo, line1: line1, line2: line2, live: live > 0,
-                                    size: NSSize(width: Self.keyWidth, height: 30))
+                                    size: NSSize(width: w, height: 30))
+    }
+
+    static let keyTop = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    static let keySmall = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+    static func textWidth(_ s: String, _ f: NSFont) -> CGFloat {
+        NSAttributedString(string: s, attributes: [.font: f]).size().width
     }
 
     /// A grey key: the league logo on the left and the day's count beside it.
@@ -719,8 +732,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
                 b.draw(in: NSRect(x: 6, y: (r.height - 22) / 2, width: b.size.width, height: 22))
                 textX = 6 + b.size.width + 6
             }
-            let top = NSFont.systemFont(ofSize: 11, weight: .semibold)
-            let small = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+            let top = keyTop, small = keySmall
             guard !line1.isEmpty else { return true }   // still loading
             // Live count on top, with a red dot when any game is on.
             var x = textX
