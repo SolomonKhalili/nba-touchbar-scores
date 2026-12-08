@@ -430,7 +430,8 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         let now = CACurrentMediaTime()
         for (i, g) in scores.games.enumerated() {
             let flashing = NBAScores.flashes[g.id].map { now - $0.at < NBAScores.flashSeconds + 0.1 } ?? false
-            if g.state == "in" || flashing { scrubber.itemViewForItem(at: i)?.needsDisplay = true }
+            // Only a box with a basket flash needs redrawing every frame; the live dot pulses on its own.
+            if flashing { scrubber.itemViewForItem(at: i)?.needsDisplay = true }
         }
     }
 
@@ -523,7 +524,24 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
 
 final class GameItemView: NSScrubberItemView {
     var game: NBAGame? { didSet { needsDisplay = true } }
-    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
+    /// The breathing red "live" dot is its own little layer, animated by the graphics chip, so the
+    /// whole box doesn't have to be redrawn 30 times a second (that made boxes flicker while scrolling).
+    private let dot = CALayer()
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        dot.backgroundColor = Self.liveRed.cgColor
+        dot.cornerRadius = 2.5
+        dot.isHidden = true
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1; pulse.toValue = 0.35
+        pulse.duration = 0.8; pulse.autoreverses = true; pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        pulse.isRemovedOnCompletion = false
+        dot.add(pulse, forKey: "pulse")
+        layer?.addSublayer(dot)
+    }
     required init?(coder: NSCoder) { fatalError() }
     // Scoreboard look: logo on each side, clock on top, score underneath. No team names (saves room).
     private static let scoreFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold)
@@ -571,7 +589,17 @@ final class GameItemView: NSScrubberItemView {
         a.draw(at: NSPoint(x: centerX - a.size().width / 2, y: y))
     }
 
+    /// Shows the live dot at `r`; every redraw hides it first, so only live games keep it.
+    private func placeDot(_ r: NSRect) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        dot.frame = r; dot.isHidden = false
+        CATransaction.commit()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        dot.isHidden = true
+        CATransaction.commit()
         guard let g = game else { return }
         let now = CACurrentMediaTime()
         // 1 right after a basket, fading to 0 over flashSeconds.
@@ -624,10 +652,7 @@ final class GameItemView: NSScrubberItemView {
             let tw = Self.width(g.status, Self.statusFont) + (g.state == "in" ? Self.dotRoom : 0)
             var x = mid - tw / 2
             if g.state == "in" {
-                // A red "live" dot that slowly breathes.
-                let pulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(now * 2 * .pi / 1.6))
-                Self.liveRed.withAlphaComponent(pulse).setFill()
-                NSBezierPath(ovalIn: NSRect(x: x, y: 20.5, width: 5, height: 5)).fill()
+                placeDot(NSRect(x: x, y: 20.5, width: 5, height: 5))
                 x += Self.dotRoom
             }
             NSAttributedString(string: g.status, attributes: [.font: Self.statusFont, .foregroundColor: color]).draw(at: NSPoint(x: x, y: 17))
