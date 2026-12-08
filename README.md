@@ -2,7 +2,7 @@
 
 Tonight's NBA games, live on your MacBook Pro's Touch Bar.
 
-Made by [Solomon Khalili](https://github.com/SolomonKhalili) · [Website](https://solomonkhalili.github.io/nba-touchbar-scores/)
+Made by [Solomon Khalili](https://github.com/SolomonKhalili)
 
 An NBA logo sits on the left of your Touch Bar, with how many games are live right now and how many are on today. Tap it to see all of today's games. Each one shows both team logos and the score, along with the quarter and time left. Games that haven't started show their tip-off time instead. Tap the ✕ key to close the scores.
 
@@ -14,7 +14,7 @@ An NBA logo sits on the left of your Touch Bar, with how many games are live rig
 - **Live games first.** Live games are on the left, then games still to come (soonest tip-off first), then finished games on the right.
 - **Live games breathe.** A red dot pulses next to the clock while a game is being played.
 - **Baskets light up.** When a team scores, a gold circle lights up around its logo, its score turns gold and the points (`+1`, `+2` or `+3`) appear above it for a couple of seconds.
-- **Busy nights scroll.** The scores open showing only whole games, filling the bar up to the Control Strip. When there are more games than fit, swipe left and right on the Touch Bar. Score updates never move the row, so you stay on the game you scrolled to.
+- **Busy nights scroll.** The scores open showing only whole games, filling the bar up to the Control Strip. When there are more games than fit, swipe left and right on the Touch Bar. Score updates don't move the row, so you stay on the game you scrolled to. When a game starts or ends, the order changes and the row goes back to the start.
 - **Starts by itself.** It opens when you log in to your Mac, so you never have to start it.
 - **Live scores.** Scores update within seconds while games are on.
 
@@ -49,7 +49,12 @@ That's it. The installer:
 2. sets it to start every time you log in,
 3. starts it right away, so the NBA logo shows up on the left of your Touch Bar.
 
-To update later, run `git pull` and then `./install.sh` again inside the same folder.
+To update later, open Terminal and run:
+
+```bash
+cd nba-touchbar-scores
+git pull && ./install.sh
+```
 
 ## Use it
 
