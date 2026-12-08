@@ -504,9 +504,26 @@ final class ScoresView: NSView, NSScrubberDataSource, NSScrubberFlowLayoutDelega
         let offset = starts[i] - scrubber.convert(v.frame, from: sv).minX
         let page = pageStarts.min { abs(starts[$0] - offset) < abs(starts[$1] - offset) } ?? 0
         guard abs(starts[page] - offset) > 0.5 else { return }   // already lined up
-        // No animation wrapper here: an implicit animation made recycled boxes slide in from old spots,
-        // which looked like games blurring in and out while scrolling.
-        scrubber.scrollItem(at: page, to: .leading)
+        // Glide to the page by animating only the scroll position (animating the boxes themselves made
+        // recycled boxes slide in from old spots). Falls back to a plain jump if the scroll view isn't found.
+        if let clip = Self.scrollView(in: scrubber)?.contentView {
+            let target = NSPoint(x: starts[page], y: clip.bounds.origin.y)
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.28
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                clip.animator().setBoundsOrigin(target)
+            }
+        } else {
+            scrubber.scrollItem(at: page, to: .leading)
+        }
+    }
+
+    private static func scrollView(in v: NSView) -> NSScrollView? {
+        for sub in v.subviews {
+            if let s = sub as? NSScrollView { return s }
+            if let s = scrollView(in: sub) { return s }
+        }
+        return nil
     }
 
     func numberOfItems(for scrubber: NSScrubber) -> Int { scores.games.count }
