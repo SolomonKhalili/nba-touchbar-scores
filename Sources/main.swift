@@ -560,17 +560,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     var logoButton: NSButton!
     var trayButton: NSButton!
     var timer: Timer?
+    /// The league logo from ESPN, once it has loaded.
+    var leagueLogo: NSImage?
+    static let keyWidth: CGFloat = 96
 
     func applicationDidFinishLaunching(_ n: Notification) {
         scoresView = ScoresView(scores: scores)
         scoresView.widthAnchor.constraint(equalToConstant: ScoresView.barWidth).isActive = true   // up to the Control Strip
         scoresView.onBadgeTap = { [weak self] in self?.showHome() }
-        scores.onChange = { [weak self] in self?.scoresView.reload() }
+        scores.onChange = { [weak self] in self?.scoresView.reload(); self?.updateLogoKey() }
 
         logoButton = NSButton(image: Badge.image(height: 28), target: self, action: #selector(showScores))
         logoButton.isBordered = false
         logoButton.imageScaling = .scaleProportionallyDown
-        logoButton.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        logoButton.widthAnchor.constraint(equalToConstant: Self.keyWidth).isActive = true
 
         stage.translatesAutoresizingMaskIntoConstraints = false
         for v in [logoButton!, scoresView!] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; stage.addSubview(v) }
@@ -601,7 +604,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
             guard let data, let logo = NSImage(data: data) else { return }
             logo.size = NSSize(width: 30, height: 30)
             DispatchQueue.main.async {
-                self.logoButton.image = Self.key(with: logo, size: NSSize(width: 72, height: 30))
+                self.leagueLogo = logo
+                self.updateLogoKey()
                 self.trayButton.image = logo
             }
         }.resume()
@@ -642,17 +646,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate {
     }
 
     /// A wide grey key with the logo filling its height (the logo is tall and thin, so on its own it's tiny).
-    static func key(with logo: NSImage, size: NSSize) -> NSImage {
+    /// Redraws the logo key with today's count: how many games, and how many are live right now.
+    func updateLogoKey() {
+        let games = scores.games
+        let live = games.filter { $0.state == "in" }.count
+        // Top: how many games are live right now. Underneath: how many games there are today.
+        let line1 = games.isEmpty ? "" : "\(live) live"
+        let line2 = games.isEmpty ? "" : "\(games.count) \(games.count == 1 ? "game" : "games") today"
+        logoButton.image = Self.key(with: leagueLogo, line1: line1, line2: line2, live: live > 0,
+                                    size: NSSize(width: Self.keyWidth, height: 30))
+    }
+
+    /// A grey key: the league logo on the left and the day's count beside it.
+    static func key(with logo: NSImage?, line1: String, line2: String, live: Bool, size: NSSize) -> NSImage {
         NSImage(size: size, flipped: false) { r in
             NSColor(white: 1, alpha: 0.2).setFill()
             NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
-            // The ESPN picture has empty space around the logo (500x500, logo at x 149-351, y 20-479).
-            let crop = NSRect(x: 149, y: 20, width: 203, height: 460)
-            let h = r.height - 4, w = h * crop.width / crop.height
-            logo.draw(in: NSRect(x: r.midX - w / 2, y: 2, width: w, height: h),
-                      from: NSRect(x: crop.minX / 500 * logo.size.width, y: crop.minY / 500 * logo.size.height,
-                                   width: crop.width / 500 * logo.size.width, height: crop.height / 500 * logo.size.height),
-                      operation: .sourceOver, fraction: 1)
+            let h = r.height - 4
+            var textX: CGFloat = 8
+            if let logo {
+                // The ESPN picture has empty space around the logo (500x500, logo at x 149-351, y 20-479).
+                let crop = NSRect(x: 149, y: 20, width: 203, height: 460)
+                let w = h * crop.width / crop.height
+                logo.draw(in: NSRect(x: 8, y: 2, width: w, height: h),
+                          from: NSRect(x: crop.minX / 500 * logo.size.width, y: crop.minY / 500 * logo.size.height,
+                                       width: crop.width / 500 * logo.size.width, height: crop.height / 500 * logo.size.height),
+                          operation: .sourceOver, fraction: 1)
+                textX = 8 + w + 7
+            } else {
+                let b = Badge.image(height: 22)
+                b.draw(in: NSRect(x: 6, y: (r.height - 22) / 2, width: b.size.width, height: 22))
+                textX = 6 + b.size.width + 6
+            }
+            let top = NSFont.systemFont(ofSize: 11, weight: .semibold)
+            let small = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+            guard !line1.isEmpty else { return true }   // still loading
+            // Live count on top, with a red dot when any game is on.
+            var x = textX
+            if live {
+                GameItemView.liveRed.setFill()
+                NSBezierPath(ovalIn: NSRect(x: x, y: 19, width: 5, height: 5)).fill()
+                x += 8
+            }
+            NSAttributedString(string: line1, attributes: [.font: top,
+                .foregroundColor: live ? GameItemView.liveOrange : NSColor(white: 1, alpha: 0.6)])
+                .draw(at: NSPoint(x: x, y: 14.5))
+            // Today's total underneath.
+            NSAttributedString(string: line2, attributes: [.font: small, .foregroundColor: NSColor.white])
+                .draw(at: NSPoint(x: textX, y: 2))
             return true
         }
     }
