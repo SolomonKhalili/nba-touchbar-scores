@@ -479,7 +479,7 @@ final class GameItemView: NSScrubberItemView {
     private static let scoreFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold)
     private static let statusFont = NSFont.systemFont(ofSize: 9.5, weight: .semibold)
     private static let timeFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-    private static let pad: CGFloat = 3, logo: CGFloat = 24, gap: CGFloat = 2, dash: CGFloat = 14
+    private static let pad: CGFloat = 3, logo: CGFloat = 27, gap: CGFloat = 2, dash: CGFloat = 14
     private static let dotRoom: CGFloat = 8
 
     private static func width(_ s: String, _ f: NSFont) -> CGFloat {
@@ -503,9 +503,9 @@ final class GameItemView: NSScrubberItemView {
         }
         let aspect = img.size.width / img.size.height
         let ink = max(NBAScores.ink[link] ?? 0.75, 0.35)
-        let target = logo * logo * 0.72                       // how much logo should show, in square points
+        let target = logo * logo * 0.8                       // how much logo should show, in square points
         var h = (target / ink / aspect).squareRoot(), w = h * aspect
-        let k = min(1, 26 / h, 40 / w)                        // never taller than 26 or wider than 40
+        let k = min(1, 28 / h, 44 / w)                        // never taller than 28 (the bar is 30) or wider than 44
         h *= k; w *= k
         return NSSize(width: w, height: h)
     }
