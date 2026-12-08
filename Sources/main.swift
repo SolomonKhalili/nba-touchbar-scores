@@ -150,7 +150,7 @@ final class NBAScores {
                 let img = data.flatMap(Self.trimmed)
                 DispatchQueue.main.async {
                     self?.logosLoading.remove(link)
-                    if let img { Self.logos[link] = img; self?.onChange?() }
+                    if let (img, ink) = img { Self.logos[link] = img; Self.ink[link] = ink; self?.onChange?() }
                 }
             }.resume()
         }
@@ -158,20 +158,25 @@ final class NBAScores {
 
     /// Cuts away the see-through border around a logo so every team's logo comes out the same size.
     /// ESPN's pictures have different amounts of empty space around them (the Pelicans' a lot).
-    static func trimmed(_ data: Data) -> NSImage? {
-        guard let rep = NSBitmapImageRep(data: data) else { return NSImage(data: data) }
+    /// How much of each logo's (trimmed) rectangle is actually filled in, from 0 to 1.
+    static var ink: [String: CGFloat] = [:]
+
+    static func trimmed(_ data: Data) -> (NSImage, CGFloat)? {
+        guard let rep = NSBitmapImageRep(data: data) else { return NSImage(data: data).map { ($0, 0.75) } }
         let w = rep.pixelsWide, h = rep.pixelsHigh
-        var minX = w, minY = h, maxX = -1, maxY = -1
+        var minX = w, minY = h, maxX = -1, maxY = -1, filled = 0
         for y in 0..<h {
             for x in 0..<w where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 1) > 0.05 {
                 minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                filled += 1
             }
         }
         guard maxX >= minX, maxY >= minY,
               let cg = rep.cgImage?.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1))
-        else { return NSImage(data: data) }
+        else { return NSImage(data: data).map { ($0, 0.75) } }
+        let ink = CGFloat(filled) / CGFloat((maxX - minX + 1) * (maxY - minY + 1))
         // Kept at its own shape: a wide logo (like the Pelicans') can then use extra width when a box has room.
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        return (NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)), ink)
     }
 
     private static func parse(_ data: Data) -> [NBAGame]? {
@@ -486,22 +491,26 @@ final class GameItemView: NSScrubberItemView {
         let middle = g.state == "pre"
             ? width(g.status, timeFont)
             : max(scoreW(g) * 2 + dash, width(g.status, statusFont) + (g.state == "in" ? dotRoom : 0))
-        return ceil(middle) + 2 * (pad + logo + gap)
+        let away = slot(logoSize(g.awayLogo)), home = slot(logoSize(g.homeLogo))
+        return ceil(middle + away + home) + 2 * (pad + gap)
     }
 
-    /// Where a logo goes: as big as fits in `slot` wide by `logo` tall, keeping its shape, vertically
-    /// centered, starting at `x` (or ending at `x` for the home logo on the right).
-    private static func fit(_ img: NSImage?, slot: CGFloat, x: CGFloat, right: Bool, in b: NSRect) -> NSRect {
-        var w = logo, h = logo
-        if let img, img.size.width > 0, img.size.height > 0 {
-            let k = min(slot / img.size.width, logo / img.size.height)
-            w = img.size.width * k; h = img.size.height * k
+    /// Every logo is sized so it covers about the same amount of the bar, whatever its shape:
+    /// a round logo fills a square, while a wide, thin one (the Pelicans') gets more width.
+    static func logoSize(_ link: String) -> NSSize {
+        guard let img = NBAScores.logos[link], img.size.width > 0, img.size.height > 0 else {
+            return NSSize(width: logo, height: logo)
         }
-        // Square logos stay centered in the usual square spot; only wider ones reach further in.
-        let spot = max(w, logo)
-        let left = right ? x - spot : x
-        return NSRect(x: left + (spot - w) / 2, y: (b.height - h) / 2, width: w, height: h)
+        let aspect = img.size.width / img.size.height
+        let ink = max(NBAScores.ink[link] ?? 0.75, 0.35)
+        let target = logo * logo * 0.72                       // how much logo should show, in square points
+        var h = (target / ink / aspect).squareRoot(), w = h * aspect
+        let k = min(1, 26 / h, 40 / w)                        // never taller than 26 or wider than 40
+        h *= k; w *= k
+        return NSSize(width: w, height: h)
     }
+    /// The width a logo takes up in the box (at least the usual square).
+    static func slot(_ size: NSSize) -> CGFloat { max(logo, ceil(size.width)) }
 
     static let gold = NSColor(srgbRed: 1, green: 0.8, blue: 0.25, alpha: 1)
     static let liveOrange = NSColor(srgbRed: 1, green: 0.62, blue: 0.2, alpha: 1)
@@ -524,12 +533,12 @@ final class GameItemView: NSScrubberItemView {
         box.fill()
 
         // Logos: away on the left, home on the right. The team that just scored glows gold.
-        // A wide logo may spread into spare room when the box is wider than it needs to be.
-        let spare = max(0, (bounds.width - Self.width(of: g)) / 2)
-        let slot = min(Self.logo * 1.35, Self.logo + spare)
         let awayImg = NBAScores.logos[g.awayLogo], homeImg = NBAScores.logos[g.homeLogo]
-        let awayR = Self.fit(awayImg, slot: slot, x: Self.pad, right: false, in: bounds)
-        let homeR = Self.fit(homeImg, slot: slot, x: bounds.maxX - Self.pad, right: true, in: bounds)
+        let aS = Self.logoSize(g.awayLogo), hS = Self.logoSize(g.homeLogo)
+        let aSlot = Self.slot(aS), hSlot = Self.slot(hS)
+        let awayR = NSRect(x: Self.pad + (aSlot - aS.width) / 2, y: (bounds.height - aS.height) / 2, width: aS.width, height: aS.height)
+        let homeR = NSRect(x: bounds.maxX - Self.pad - hSlot + (hSlot - hS.width) / 2, y: (bounds.height - hS.height) / 2,
+                           width: hS.width, height: hS.height)
         if let flash, glow > 0 {
             let r = (flash.home ? homeR : awayR).insetBy(dx: -1.5, dy: -1.5)
             let ring = NSBezierPath(ovalIn: r)
@@ -539,7 +548,8 @@ final class GameItemView: NSScrubberItemView {
         awayImg?.draw(in: awayR)
         homeImg?.draw(in: homeR)
 
-        let mid = bounds.midX
+        // The clock and score sit centered in the space between the two logos.
+        let mid = ((Self.pad + aSlot + Self.gap) + (bounds.maxX - Self.pad - hSlot - Self.gap)) / 2
         if g.state == "pre" {
             // Before tip-off: just the time, between the two logos.
             text(g.status, Self.timeFont, NSColor(white: 1, alpha: 0.85), centerX: mid, y: (bounds.height - 15) / 2)
